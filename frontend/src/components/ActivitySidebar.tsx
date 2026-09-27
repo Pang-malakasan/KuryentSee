@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useMemo } from "react";
-import { X, MapPin } from "lucide-react";
+import { X, MapPin, ChevronLeft, ChevronRight } from "lucide-react";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
 
 interface Advisory {
@@ -39,6 +39,7 @@ export function ActivitySidebar({ isOpen, onClose }: { isOpen: boolean; onClose:
   const [advisories, setAdvisories] = useState<Advisory[]>([]);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("all");
+  const [currentDate, setCurrentDate] = useState(new Date());
   const [headerHeight, setHeaderHeight] = useState(0);
   const [expandedAdvisoryId, setExpandedAdvisoryId] = useState<string | null>(null);
   const [selectedCity, setSelectedCity] = useState<string>("All");
@@ -84,7 +85,7 @@ export function ActivitySidebar({ isOpen, onClose }: { isOpen: boolean; onClose:
   }, [isOpen]);
 
   const now = new Date();
-  const dateLabel = now.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+  const dateLabel = currentDate.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
   const timeLabel = now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
   const filteredAdvisories = useMemo(() => {
@@ -92,6 +93,18 @@ export function ActivitySidebar({ isOpen, onClose }: { isOpen: boolean; onClose:
     if (selectedProvider !== "All Providers" && selectedProvider !== "CEBECO II") return [];
     
     let filtered = advisories;
+
+    // Filter by currentDate
+    const targetDayStart = new Date(currentDate);
+    targetDayStart.setHours(0, 0, 0, 0);
+    const targetDayEnd = new Date(currentDate);
+    targetDayEnd.setHours(23, 59, 59, 999);
+
+    filtered = filtered.filter(adv => {
+      const effective = new Date(adv.dateEffective || adv.datePosted);
+      return effective >= targetDayStart && effective <= targetDayEnd;
+    });
+
     if (selectedCity !== "All") {
       filtered = filtered.filter(adv => 
         adv.affectedAreas.some(area => {
@@ -194,9 +207,11 @@ export function ActivitySidebar({ isOpen, onClose }: { isOpen: boolean; onClose:
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.1, duration: 0.3 }}
           >
-            <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-widest">
-              Activity · {dateLabel}
-            </h2>
+            <div className="flex items-center gap-3">
+              <h2 className="text-xs font-semibold text-blue-600 uppercase tracking-widest">
+                Activity · {dateLabel}
+              </h2>
+            </div>
             <motion.button 
               onClick={onClose} 
               className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"

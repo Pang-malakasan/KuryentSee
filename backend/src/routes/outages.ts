@@ -62,10 +62,10 @@ function parseTimeWindow(timeWindow: string, baseDate: Date) {
  * Merges the 306-barangay GeoJSON foundation with active CEBECO II Facebook advisories from MongoDB.
  * Computes live countdowns, durations, and advance warnings for incoming outages.
  */
-export async function getLiveOutages(): Promise<OutageLocation[]> {
+export async function getLiveOutages(targetDateStr?: string): Promise<OutageLocation[]> {
   try {
     const activeAdvisories = await Outage.find({
-      status: { $in: ["ON_GOING", "UPCOMING"] },
+      status: { $in: ["ON_GOING", "UPCOMING", "COMPLETED"] },
       type: { $in: ["EMERGENCY_INTERRUPTION", "MANUAL_LOAD_DROPPING", "SCHEDULED_INTERRUPTION"] },
     }).sort({ dateEffective: -1, datePosted: -1 });
 
@@ -80,9 +80,27 @@ export async function getLiveOutages(): Promise<OutageLocation[]> {
       sourcePostId: undefined,
     }));
 
-    const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Manila" }));
+    const now = targetDateStr
+      ? new Date(targetDateStr)
+      : new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Manila" }));
 
-    for (const advisory of activeAdvisories) {
+    // Reset the time portion of targetDate for full-day comparisons
+    const targetDayStart = new Date(now);
+    targetDayStart.setHours(0, 0, 0, 0);
+    const targetDayEnd = new Date(now);
+    targetDayEnd.setHours(23, 59, 59, 999);
+
+    const relevantAdvisories = activeAdvisories.filter((advisory) => {
+      if (!targetDateStr) {
+        return advisory.status === "ON_GOING" || advisory.status === "UPCOMING";
+      }
+      
+      const effective = new Date(advisory.dateEffective || advisory.datePosted);
+      // If it's a future date, we only care if it's scheduled for that exact day
+      return effective >= targetDayStart && effective <= targetDayEnd;
+    });
+
+    for (const advisory of relevantAdvisories) {
       const isUpcoming = advisory.status === "UPCOMING";
       const isEmergency =
         advisory.type === "EMERGENCY_INTERRUPTION" ||
@@ -91,7 +109,13 @@ export async function getLiveOutages(): Promise<OutageLocation[]> {
       const effectiveDate = new Date(advisory.dateEffective || advisory.datePosted);
       const { startTime, endTime } = parseTimeWindow(advisory.timeWindow, effectiveDate);
 
-      let statusType = isEmergency ? "Brownout" : "Scheduled Maintenance";
+      const isPotential = (advisory.rawText && advisory.rawText.toLowerCase().includes("potential")) ||
+                          (advisory.reason && advisory.reason.toLowerCase().includes("potential"));
+      const isWeatherRelated = Boolean(
+        (advisory.rawText && /(rain|storm|typhoon|weather|lightning|wind|thunderstorm)/i.test(advisory.rawText)) ||
+        (advisory.reason && /(rain|storm|typhoon|weather|lightning|wind|thunderstorm)/i.test(advisory.reason))
+      );
+      let statusType = isPotential ? "Potential Outage" : (isEmergency ? "Brownout" : "Scheduled Maintenance");
       let timeDisplay = "";
       let durationDisplay = "";
 
@@ -121,7 +145,7 @@ export async function getLiveOutages(): Promise<OutageLocation[]> {
         }
       } else {
         // ON_GOING Outage
-        statusType = isEmergency ? "Brownout" : "Scheduled Maintenance";
+        statusType = isPotential ? "Potential Outage" : (isEmergency ? "Brownout" : "Scheduled Maintenance");
 
         if (endTime && now < endTime) {
           const remainingMinutes = Math.round((endTime.getTime() - now.getTime()) / 60000);
@@ -190,6 +214,7 @@ export async function getLiveOutages(): Promise<OutageLocation[]> {
             bgy.dateEffective = effectiveDate.toISOString();
             bgy.reason = advisory.reason;
             bgy.sourcePostId = advisory.sourcePostId;
+            bgy.isWeatherRelated = isWeatherRelated;
           }
         }
       }
@@ -208,8 +233,9 @@ export async function getLiveOutages(): Promise<OutageLocation[]> {
 }
 
 // GET /api/outages - List all active outage areas (connected to CEBECO II MongoDB advisories)
-router.get("/", async (_req: Request, res: Response) => {
-  const data = await getLiveOutages();
+router.get("/", async (req: Request, res: Response) => {
+  const targetDateStr = req.query.date as string | undefined;
+  const data = await getLiveOutages(targetDateStr);
   res.json({
     success: true,
     count: data.length,

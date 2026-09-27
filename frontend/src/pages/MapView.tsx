@@ -22,9 +22,13 @@ import {
   CheckCircle2,
   Wrench,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Calendar,
   Building2,
   Search,
   ExternalLink,
+  CloudRain,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { mockOutages, OutageLocation } from "@/data/outages";
@@ -32,7 +36,7 @@ import { matchCoordinatesToBarangays, getMunicipalityBoundary } from "@/lib/geo"
 
 export function getOutageStatusCategory(
   status: string,
-): "brownout" | "maintenance" | "normal" {
+): "brownout" | "maintenance" | "potential" | "normal" {
   const s = status.toLowerCase();
   if (
     s.includes("brownout") ||
@@ -40,6 +44,9 @@ export function getOutageStatusCategory(
     s.includes("blackout")
   ) {
     return "brownout";
+  }
+  if (s.includes("potential")) {
+    return "potential";
   }
   if (
     s.includes("maintenance") ||
@@ -340,9 +347,17 @@ function MunicipalityBarangayDropdown({
                   >
                     <div className="flex items-center gap-2 min-w-0 pr-2">
                       {isBrownout ? (
-                        <div className="size-2 rounded-full bg-red-500 animate-pulse shrink-0 shadow-[0_0_6px_rgba(239,68,68,0.5)]" />
+                        b.isWeatherRelated ? (
+                          <CloudRain className="size-3.5 text-red-500 shrink-0" />
+                        ) : (
+                          <div className="size-2 rounded-full bg-red-500 animate-pulse shrink-0 shadow-[0_0_6px_rgba(239,68,68,0.5)]" />
+                        )
                       ) : isMaintenance ? (
-                        <div className="size-2 rounded-full bg-amber-500 shrink-0 shadow-[0_0_6px_rgba(245,158,11,0.5)]" />
+                        b.isWeatherRelated ? (
+                          <CloudRain className="size-3.5 text-amber-500 shrink-0" />
+                        ) : (
+                          <div className="size-2 rounded-full bg-amber-500 shrink-0 shadow-[0_0_6px_rgba(245,158,11,0.5)]" />
+                        )
                       ) : (
                         <CheckCircle2 className="size-3 text-emerald-500 shrink-0" />
                       )}
@@ -396,9 +411,10 @@ export default function MapView() {
   const [advisories, setAdvisories] = useState<Advisory[]>([]);
   const [showLegend, setShowLegend] = useState(true);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
 
-  const refreshOutages = () => {
-    fetch("/api/outages")
+  const refreshOutages = (targetDate: Date) => {
+    fetch(`/api/outages?date=${targetDate.toISOString()}`)
       .then((res) => res.json())
       .then((data) => {
         if (data.success && Array.isArray(data.data) && data.data.length > 0) {
@@ -409,8 +425,10 @@ export default function MapView() {
   };
 
   useEffect(() => {
-    refreshOutages();
+    refreshOutages(selectedDate);
+  }, [selectedDate]);
 
+  useEffect(() => {
     fetch("/api/advisories/grid-alerts")
       .then((res) => res.json())
       .then((data) => {
@@ -458,6 +476,9 @@ export default function MapView() {
         if (cat === "brownout") {
           fillColor = "#ef4444";
           fillOpacity = 0.3;
+        } else if (cat === "potential") {
+          fillColor = "#3b82f6";
+          fillOpacity = 0.28;
         } else if (cat === "maintenance") {
           fillColor = "#f59e0b";
           fillOpacity = 0.22;
@@ -466,6 +487,8 @@ export default function MapView() {
         let strokeColor = "#475569";
         if (cat === "brownout") {
           strokeColor = "#dc2626";
+        } else if (cat === "potential") {
+          strokeColor = "#2563eb";
         } else if (cat === "maintenance") {
           strokeColor = "#d97706";
         }
@@ -586,6 +609,38 @@ export default function MapView() {
           onSearchOpenChange={(open) => setIsSearchOpen(open)}
         />
         <ViewToggle />
+
+        {/* Floating Date Navigation Modal */}
+        <div className="absolute top-24 left-1/2 -translate-x-1/2 z-10 pointer-events-auto flex items-center gap-1 bg-blue-600/95 backdrop-blur-xl border border-blue-500 shadow-lg shadow-blue-600/20 rounded-full px-3 py-1.5 animate-in fade-in slide-in-from-top-4">
+          <button 
+            onClick={() => setSelectedDate(prev => new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() - 1))}
+            disabled={new Date(selectedDate).setHours(0,0,0,0) <= new Date().setHours(0,0,0,0)}
+            className={`p-1.5 rounded-full transition-colors ${
+              new Date(selectedDate).setHours(0,0,0,0) <= new Date().setHours(0,0,0,0)
+                ? "text-blue-300/50 cursor-not-allowed"
+                : "text-blue-100 hover:text-white hover:bg-blue-500"
+            }`}
+            title={new Date(selectedDate).setHours(0,0,0,0) <= new Date().setHours(0,0,0,0) ? "Cannot select past dates" : "Previous Day"}
+          >
+            <ChevronLeft className="size-4" />
+          </button>
+          
+          <div className="flex flex-col items-center px-3 min-w-[110px]">
+            <span className="text-[9px] font-bold text-blue-200 uppercase tracking-widest leading-tight mb-0.5">Map Date</span>
+            <span className="text-xs font-bold text-white whitespace-nowrap">
+              {selectedDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+            </span>
+          </div>
+
+          <button 
+            onClick={() => setSelectedDate(prev => new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() + 1))}
+            className="p-1.5 rounded-full text-blue-100 hover:text-white hover:bg-blue-500 transition-colors"
+            title="Next Day"
+          >
+            <ChevronRight className="size-4" />
+          </button>
+        </div>
+
 
         {/* Zoom Controls */}
         <ZoomControls />
@@ -716,14 +771,20 @@ export default function MapView() {
                     <span className="font-semibold text-slate-900">Active Brownout</span>
                   </div>
                   <div className="flex items-center gap-2">
+                    <span className="flex items-center justify-center size-5 rounded-full bg-blue-500 text-white shrink-0 shadow-xs">
+                      <AlertTriangle className="size-3" />
+                    </span>
+                    <span>Potential Outage</span>
+                  </div>
+                  <div className="flex items-center gap-2">
                     <span className="flex items-center justify-center size-5 rounded-full bg-amber-500 text-white shrink-0 shadow-xs">
                       <Wrench className="size-3" />
                     </span>
                     <span>Scheduled Maintenance</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="flex items-center justify-center size-5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-300 shrink-0 font-bold text-[10px]">
-                      ✓
+                    <span className="flex items-center justify-center size-5 rounded-full bg-emerald-100 border border-emerald-300 shrink-0">
+                      <div className="size-2 rounded-full bg-emerald-500" />
                     </span>
                     <span>Normal Power</span>
                   </div>
@@ -901,12 +962,16 @@ export default function MapView() {
               "fill-color":
                 selectedCategory === "brownout"
                   ? "#ef4444"
+                  : selectedCategory === "potential"
+                  ? "#3b82f6"
                   : selectedCategory === "maintenance"
                   ? "#f59e0b"
-                  : "#2563eb",
+                  : "#10b981",
               "fill-opacity":
                 selectedCategory === "brownout"
                   ? 0.42
+                  : selectedCategory === "potential"
+                  ? 0.38
                   : selectedCategory === "maintenance"
                   ? 0.32
                   : 0.12,
@@ -915,9 +980,11 @@ export default function MapView() {
               "line-color":
                 selectedCategory === "brownout"
                   ? "#dc2626"
+                  : selectedCategory === "potential"
+                  ? "#2563eb"
                   : selectedCategory === "maintenance"
                   ? "#d97706"
-                  : "#2563eb",
+                  : "#10b981",
               "line-width": 4.5,
               "line-opacity": 1,
             }}
@@ -952,6 +1019,10 @@ export default function MapView() {
                         <div className="relative flex items-center justify-center size-9 bg-red-600 border-2 border-white rounded-full shadow-[0_4px_14px_rgba(239,68,68,0.45)]">
                           <span className="absolute -inset-1 rounded-full bg-red-500/30 animate-ping pointer-events-none" />
                           <LightbulbOff className="size-4 text-white" />
+                        </div>
+                      ) : category === "potential" ? (
+                        <div className="relative flex items-center justify-center size-9 bg-blue-500 border-2 border-white rounded-full shadow-[0_4px_14px_rgba(59,130,246,0.4)]">
+                          <AlertTriangle className="size-4 text-white" />
                         </div>
                       ) : category === "maintenance" ? (
                         <div className="relative flex items-center justify-center size-9 bg-amber-500 border-2 border-white rounded-full shadow-[0_4px_14px_rgba(245,158,11,0.4)]">
@@ -1009,11 +1080,11 @@ export default function MapView() {
                                 outage.status.toLowerCase().includes("emergency") ||
                                 outage.status.toLowerCase().includes("blackout")
                               ? "bg-red-100 text-red-700"
-                              : outage.status
-                                    .toLowerCase()
-                                    .includes("maintenance")
-                                ? "bg-amber-100 text-amber-700"
-                                : "bg-emerald-100 text-emerald-700"
+                              : outage.status.toLowerCase().includes("potential")
+                                ? "bg-blue-100 text-blue-700"
+                                : outage.status.toLowerCase().includes("maintenance")
+                                  ? "bg-amber-100 text-amber-700"
+                                  : "bg-emerald-100 text-emerald-700"
                           }`}
                         >
                           <span
@@ -1024,11 +1095,11 @@ export default function MapView() {
                                   outage.status.toLowerCase().includes("emergency") ||
                                   outage.status.toLowerCase().includes("blackout")
                                 ? "bg-red-500"
-                                : outage.status
-                                      .toLowerCase()
-                                      .includes("maintenance")
-                                  ? "bg-amber-500"
-                                  : "bg-emerald-500"
+                                : outage.status.toLowerCase().includes("potential")
+                                  ? "bg-blue-500"
+                                  : outage.status.toLowerCase().includes("maintenance")
+                                    ? "bg-amber-500"
+                                    : "bg-emerald-500"
                             }`}
                           />
                           {outage.isUpcoming ? "⚠️ Incoming Outage" : outage.status}
@@ -1136,6 +1207,53 @@ export default function MapView() {
               </div>
             );
           })}
+
+        {/* Date Navigator Overlay */}
+        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20 pointer-events-auto">
+          <div className="flex items-center gap-2 bg-white/95 backdrop-blur-md px-3 py-2 rounded-full border border-slate-200 shadow-lg">
+            <button
+              onClick={() => {
+                const prev = new Date(selectedDate);
+                prev.setDate(prev.getDate() - 1);
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+                if (prev >= today) {
+                  setSelectedDate(prev);
+                }
+              }}
+              disabled={
+                new Date(selectedDate).setHours(0, 0, 0, 0) <= new Date().setHours(0, 0, 0, 0)
+              }
+              className="p-1.5 rounded-full hover:bg-slate-100 disabled:opacity-30 disabled:hover:bg-transparent transition-all cursor-pointer"
+              title="Previous Day"
+            >
+              <ChevronLeft className="size-4 text-slate-600" />
+            </button>
+
+            <div className="flex items-center gap-2 px-2 border-x border-slate-200 min-w-[140px] justify-center">
+              <Calendar className="size-3.5 text-blue-600" />
+              <span className="text-xs font-bold text-slate-800">
+                {selectedDate.toLocaleDateString("en-US", {
+                  weekday: "short",
+                  month: "short",
+                  day: "numeric"
+                })}
+              </span>
+            </div>
+
+            <button
+              onClick={() => {
+                const next = new Date(selectedDate);
+                next.setDate(next.getDate() + 1);
+                setSelectedDate(next);
+              }}
+              className="p-1.5 rounded-full hover:bg-slate-100 transition-all cursor-pointer"
+              title="Next Day"
+            >
+              <ChevronRight className="size-4 text-slate-600" />
+            </button>
+          </div>
+        </div>
       </Map>
     </div>
   );

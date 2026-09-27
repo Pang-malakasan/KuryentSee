@@ -14,7 +14,8 @@ import {
   Wrench,
   CheckCircle2,
   Info,
-  Home
+  Home,
+  CloudRain
 } from "lucide-react"
 
 export interface UserLocationInfo {
@@ -53,6 +54,7 @@ interface SearchItem {
   status?: string
   outageId?: string
   outageCount?: number
+  isWeatherRelated?: boolean
 }
 
 export function MapHeader({
@@ -106,7 +108,8 @@ export function MapHeader({
       const isOutage =
         o.status.toLowerCase().includes("brownout") ||
         o.status.toLowerCase().includes("blackout") ||
-        o.status.toLowerCase().includes("maintenance")
+        o.status.toLowerCase().includes("maintenance") ||
+        o.status.toLowerCase().includes("potential")
 
       const entry = cityMap.get(o.city)
       if (!entry) {
@@ -180,6 +183,7 @@ export function MapHeader({
           coordinates: o.markerOffset,
           status: o.status,
           outageId: o.id,
+          isWeatherRelated: o.isWeatherRelated,
         })
       }
     })
@@ -529,7 +533,8 @@ export function MapHeader({
                 const isMaintenance =
                   item.status?.toLowerCase().includes("maintenance") ||
                   item.status?.toLowerCase().includes("repair") ||
-                  item.status?.toLowerCase().includes("scheduled")
+                  item.status?.toLowerCase().includes("scheduled") ||
+                  item.status?.toLowerCase().includes("potential")
 
                 return (
                   <div
@@ -557,9 +562,9 @@ export function MapHeader({
                         {isCity ? (
                           <Building2 className="size-4" />
                         ) : isBrownout ? (
-                          <ZapOff className="size-4" />
+                          item.isWeatherRelated ? <CloudRain className="size-4" /> : <ZapOff className="size-4" />
                         ) : isMaintenance ? (
-                          <Wrench className="size-4" />
+                          item.isWeatherRelated ? <CloudRain className="size-4" /> : <Wrench className="size-4" />
                         ) : (
                           <MapPin className="size-4" />
                         )}

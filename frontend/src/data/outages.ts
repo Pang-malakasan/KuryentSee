@@ -14,6 +14,7 @@ export interface OutageLocation {
   isUpcoming?: boolean
   duration?: string
   dateEffective?: string
+  isWeatherRelated?: boolean
 }
 
 /**

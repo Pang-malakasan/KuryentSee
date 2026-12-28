@@ -28,4 +28,3 @@ dist-ssr
 .env.*
 cookies*.json
 facebook-cookies*.json
-.cache/

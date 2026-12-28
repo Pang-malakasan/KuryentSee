@@ -2,7 +2,6 @@ import { createRequire } from 'module';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 
 const require = createRequire(import.meta.url);
 const puppeteer = require('puppeteer-extra');
@@ -10,13 +9,6 @@ const StealthPlugin = require('puppeteer-extra-plugin-stealth');
 import { loadFacebookCookies } from '../models/Settings.js';
 
 puppeteer.use(StealthPlugin());
-
-// Chrome downloaded into the project during the deploy build (for example on Heroku).
-// Puppeteer looks in PUPPETEER_CACHE_DIR or the home cache if this is not set.
-const bundledChromeCache = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.cache/puppeteer');
-if (!process.env.PUPPETEER_CACHE_DIR && fs.existsSync(bundledChromeCache)) {
-  process.env.PUPPETEER_CACHE_DIR = bundledChromeCache;
-}
 
 const TARGET_POSTS = 15;
 

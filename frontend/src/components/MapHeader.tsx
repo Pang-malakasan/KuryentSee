@@ -476,7 +476,7 @@ export function MapHeader({
     map.stop()
     map.flyTo({
       center: homeLocation.coords,
-      zoom: 15.2,
+      zoom: 13.5,
       duration: 1900,
       curve: 1.3,
       essential: true,
@@ -502,7 +502,7 @@ export function MapHeader({
     map.stop()
     map.flyTo({
       center: homeLocation.coords,
-      zoom: 15.2,
+      zoom: 13.5,
       pitch: 62,
       bearing: -25,
       duration: 2400,

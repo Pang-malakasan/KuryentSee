@@ -411,7 +411,7 @@ export default function MapView() {
   const [userLocation, setUserLocation] = useState<UserLocationInfo | null>(null);
   const [zoom, setZoom] = useState(5.8); // Default to full Philippine map view
   const [advisories, setAdvisories] = useState<Advisory[]>([]);
-  const [showLegend, setShowLegend] = useState(true);
+  const [showLegend, setShowLegend] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
 

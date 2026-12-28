@@ -1,6 +1,7 @@
 import { scrapeFacebookPage } from "./scraperService.js";
 import { processPostsWithAI } from "./aiParserService.js";
 import { recordScrapeRun } from "../models/ScraperStatus.js";
+import { updateOutageStatuses } from "./statusUpdaterService.js";
 
 export interface ScrapeCycleResult {
   postsFound: number;
@@ -21,6 +22,7 @@ export async function runScrapeCycle(): Promise<ScrapeCycleResult> {
     await recordScrapeRun({ postsFound: 0, error: message }).catch((e: any) =>
       console.error("Could not save scraper status:", e.message)
     );
+    await refreshOutageStatuses();
     return { postsFound: 0, scrapeError: message };
   }
 
@@ -33,8 +35,20 @@ export async function runScrapeCycle(): Promise<ScrapeCycleResult> {
     await processPostsWithAI(posts);
   } catch (error: any) {
     console.error(`[Scrape] AI parser failed:`, error.message);
+    await refreshOutageStatuses();
     return { postsFound: posts.length, aiError: error?.message || "AI parser failed" };
   }
 
+  await refreshOutageStatuses();
   return { postsFound: posts.length };
+}
+
+// Status changes run once per scrape cycle (every 30 minutes) so the Neon free plan
+// compute stays asleep between cycles and does not use up its monthly CU-hours.
+async function refreshOutageStatuses() {
+  try {
+    await updateOutageStatuses();
+  } catch (error: any) {
+    console.error("[Scrape] Status update failed:", error?.message || error);
+  }
 }

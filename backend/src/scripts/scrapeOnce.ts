@@ -1,7 +1,6 @@
 import "dotenv/config";
 import { initDb, pool } from "../db.js";
 import { runScrapeCycle } from "../services/scrapeCycleService.js";
-import { updateOutageStatuses } from "../services/statusUpdaterService.js";
 
 // One-shot job for Render Cron Jobs: scrape, parse with AI, save to Neon, then exit.
 async function main() {
@@ -10,10 +9,8 @@ async function main() {
 
   await initDb();
 
+  // Scrapes the page, parses with AI, then updates outage statuses.
   const result = await runScrapeCycle();
-
-  // The web server normally does this every minute. Keep statuses fresh while it is asleep.
-  await updateOutageStatuses();
 
   const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
 

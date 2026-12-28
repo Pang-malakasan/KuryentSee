@@ -11,7 +11,6 @@ import reportsRouter from "./routes/reports.js";
 import scraperRouter from "./routes/scraper.js";
 import { initDb } from "./db.js";
 import { runScrapeCycle } from "./services/scrapeCycleService.js";
-import { updateOutageStatuses } from "./services/statusUpdaterService.js";
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -78,10 +77,7 @@ if (cronDisabled) {
     }
   });
 
-  // Run status updater every minute
-  cron.schedule("* * * * *", async () => {
-    await updateOutageStatuses();
-  });
+  // Outage status updates run inside runScrapeCycle (every 30 minutes).
 }
 
 // Start server

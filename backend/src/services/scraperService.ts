@@ -11,13 +11,99 @@ puppeteer.use(StealthPlugin());
 
 const TARGET_POSTS = 15;
 
+interface StoryTime {
+  text: string;
+  creationTime: number;
+  postId: string;
+  pfbid?: string;
+}
+
+interface ScrapedPost {
+  text: string;
+  timePosted: string;
+  hrefs: string[];
+}
+
+// Walk through a JSON object and collect every story that has a post_id and a creation_time.
+function collectStoryTimes(value: any, out: StoryTime[]) {
+  if (!value || typeof value !== 'object') return;
+  if (Array.isArray(value)) {
+    for (const item of value) collectStoryTimes(item, out);
+    return;
+  }
+  if (value.post_id && typeof value.creation_time === 'number') {
+    const text = value.message?.text || value.comet_sections?.content?.story?.message?.text || '';
+    const permalink = value.permalink_url || value.url || '';
+    const pfbidMatch = typeof permalink === 'string' ? permalink.match(/pfbid[0-9A-Za-z]+/) : null;
+    out.push({
+      text: typeof text === 'string' ? text : '',
+      creationTime: value.creation_time,
+      postId: String(value.post_id),
+      pfbid: pfbidMatch ? pfbidMatch[0] : undefined,
+    });
+  }
+  for (const key of Object.keys(value)) {
+    collectStoryTimes(value[key], out);
+  }
+}
+
+// Compare post text without emoji, spaces or punctuation so the DOM text can be matched to the story data.
+function normalizeTextKey(text: string): string {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '').slice(0, 100);
+}
+
+function resolveCreationTime(postText: string, hrefs: string[], storyTimes: StoryTime[]): number | undefined {
+  // First try the post links in the post box (they contain the pfbid or the post id).
+  const pfbidTokens = new Set<string>();
+  const numericIds = new Set<string>();
+  for (const href of hrefs) {
+    for (const token of href.match(/pfbid[0-9A-Za-z]+/g) || []) pfbidTokens.add(token);
+    for (const match of href.matchAll(/(?:story_fbid=|\/posts\/|fbid=|pcb\.)(\d{8,})/g)) numericIds.add(match[1]);
+  }
+  for (const story of storyTimes) {
+    if (story.pfbid && pfbidTokens.has(story.pfbid)) return story.creationTime;
+    if (numericIds.has(story.postId)) return story.creationTime;
+  }
+  return findPostCreationTime(postText, storyTimes);
+}
+
+function findPostCreationTime(postText: string, storyTimes: StoryTime[]): number | undefined {
+  const key = normalizeTextKey(postText);
+  if (key.length < 10) return undefined;
+
+  let prefixMatch: number | undefined;
+  for (const story of storyTimes) {
+    const storyKey = normalizeTextKey(story.text);
+    if (storyKey.length < 10) continue;
+    if (storyKey === key) return story.creationTime;
+
+    // Compare at a few prefix lengths so a post cut off by "… See more" still matches.
+    let matched = storyKey.startsWith(key) || key.startsWith(storyKey);
+    if (!matched) {
+      for (const len of [100, 60, 40, 25]) {
+        if (key.length < len || storyKey.length < len) continue;
+        if (key.slice(0, len) === storyKey.slice(0, len)) {
+          matched = true;
+          break;
+        }
+      }
+    }
+    if (matched && prefixMatch === undefined) {
+      prefixMatch = story.creationTime;
+    }
+  }
+  return prefixMatch;
+}
+
 export async function scrapeFacebookPage(urlOrPageName: string): Promise<any[]> {
   const url = urlOrPageName.includes('facebook.com') ? urlOrPageName : `https://www.facebook.com/${urlOrPageName}`;
 
   console.log(`Starting headless browser for: ${url}`);
   const browser = await puppeteer.launch({
     headless: true,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-notifications'],
+    // Use this when Chrome is installed by the system (for example on an Oracle ARM VM).
+    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-notifications', '--disable-dev-shm-usage', '--disable-gpu'],
   });
 
   try {
@@ -38,6 +124,30 @@ export async function scrapeFacebookPage(urlOrPageName: string): Promise<any[]> 
       console.warn('⚠️ No FACEBOOK_COOKIES found in .env. Facebook will likely block this request.');
     }
 
+    // The time shown on the page is often missing or garbled, but Facebook's own
+    // feed data still carries each story's creation_time. Capture it from the
+    // GraphQL responses while the page loads and scrolls.
+    const storyTimes: StoryTime[] = [];
+    const pendingResponses: Promise<void>[] = [];
+    page.on('response', (response: any) => {
+      const responseUrl = response.url();
+      if (!responseUrl.includes('/api/graphql') || response.status() !== 200) return;
+      pendingResponses.push((async () => {
+        try {
+          const body = await response.text();
+          if (!body.includes('creation_time')) return;
+          // Facebook streams several JSON objects in one response, one per line.
+          for (const line of body.split(/\r?\n/)) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith('{')) continue;
+            try {
+              collectStoryTimes(JSON.parse(trimmed), storyTimes);
+            } catch { /* partial JSON line, skip */ }
+          }
+        } catch { /* response body not available */ }
+      })());
+    });
+
     console.log('Navigating to Facebook...');
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch((e: any) => console.log('Timeout caught, continuing...', e.message));
 
@@ -45,11 +155,30 @@ export async function scrapeFacebookPage(urlOrPageName: string): Promise<any[]> 
     await new Promise(r => setTimeout(r, 5000));
     
     // Wait for at least one post wrapper to appear before we start scrolling, otherwise we might just be scrolling a loading screen or a login wall
-    await page.waitForSelector('div[aria-posinset], div[role="article"]', { timeout: 10000 })
-        .catch(() => console.log('⚠️ Warning: No posts found after 15s. Facebook might be blocking us with a login wall or captcha. Check facebook_debug.png!'));
+    const foundPosts = await page.waitForSelector('div[aria-posinset], div[role="article"]', { timeout: 10000 })
+        .then(() => true)
+        .catch(() => false);
+
+    if (!foundPosts) {
+      const loginWall = await page.evaluate(() => {
+        const hasLoginForm = !!document.querySelector('input[name="email"], input[name="pass"], form[action*="login"]');
+        const bodyText = (document.body?.innerText || '').toLowerCase();
+        return hasLoginForm || location.pathname.includes('/login') || bodyText.includes('log in to facebook') || bodyText.includes('you must log in');
+      }).catch(() => false);
+
+      try {
+        await page.screenshot({ path: 'facebook_debug.png', fullPage: false });
+        fs.writeFileSync('debug_html.html', await page.content());
+      } catch { /* ignore debug save error */ }
+
+      if (loginWall) {
+        throw new Error('Facebook login wall found. The FACEBOOK_COOKIES session is expired or invalid. Get new cookies and update FACEBOOK_COOKIES.');
+      }
+      console.log('⚠️ Warning: No posts found after 15s. Facebook might be blocking us with a login wall or captcha. Check facebook_debug.png!');
+    }
 
     // Facebook lazy-unloads old posts as you scroll, so we must extract DURING each scroll
-    const allPosts: { text: string, timePosted: string }[] = [];
+    const allPosts: ScrapedPost[] = [];
     const MAX_SCROLLS = 50;
 
     for (let i = 0; i < MAX_SCROLLS; i++) {
@@ -65,7 +194,7 @@ export async function scrapeFacebookPage(urlOrPageName: string): Promise<any[]> 
       await new Promise(r => setTimeout(r, 1000)); // Give it a second to expand the text
 
       // Extract post body and time
-      const currentPosts: { text: string, timePosted: string }[] = await page.evaluate(() => {
+      const currentPosts: ScrapedPost[] = await page.evaluate(() => {
         // Find all posts on the page, avoiding reliance on a specific feed container
         let postWrappers = Array.from(document.querySelectorAll('div[aria-posinset]'));
         if (postWrappers.length === 0) {
@@ -84,7 +213,7 @@ export async function scrapeFacebookPage(urlOrPageName: string): Promise<any[]> 
             return true;
         });
 
-        const results: { text: string, timePosted: string }[] = [];
+        const results: { text: string, timePosted: string, hrefs: string[] }[] = [];
 
         postWrappers.forEach(wrapper => {
           // Skip if we already extracted this post in a previous scroll
@@ -139,7 +268,8 @@ export async function scrapeFacebookPage(urlOrPageName: string): Promise<any[]> 
           ];
 
           // Facebook timestamps are sometimes a link, sometimes a span with aria-label, sometimes just plain text.
-          const elements = Array.from(wrapper.querySelectorAll('a, span'));
+          // Skip comment elements so a comment time is never used as the post time.
+          const elements = Array.from(wrapper.querySelectorAll('a, span')).filter(el => !el.closest('[aria-label^="Comment by"]'));
           for (const el of elements) {
              const ariaLabel = el.getAttribute('aria-label');
              const inner = (el as HTMLElement).innerText?.trim();
@@ -182,25 +312,6 @@ export async function scrapeFacebookPage(urlOrPageName: string): Promise<any[]> 
               }
           }
 
-          // Fallback: If still unknown, scan the raw text lines of the entire wrapper from top to bottom
-          if (timePosted === "Unknown") {
-              const rawLines = ((wrapper as HTMLElement).innerText || "").split('\n').map(l => l.trim());
-              for (const line of rawLines) {
-                  const lower = line.toLowerCase();
-                  if (lower.length > 60) continue; // Skip long paragraphs to avoid false positives
-                  
-                  for (const regex of timeRegexes) {
-                      const match = lower.match(regex);
-                      if (match) {
-                          let extracted = match[1] && regex.toString().includes('mhdwy') ? match[1] : match[0];
-                          timePosted = extracted.trim();
-                          timePosted = timePosted.charAt(0).toUpperCase() + timePosted.slice(1);
-                          break;
-                      }
-                  }
-                  if (timePosted !== "Unknown") break;
-              }
-          }
           
           if (text && text.length > 20) {
             // Normalize text to convert Facebook's special bold/unicode fonts into standard text
@@ -221,7 +332,10 @@ export async function scrapeFacebookPage(urlOrPageName: string): Promise<any[]> 
             if (isRelevant) {
                 // Mark it as extracted so we don't process it again on the next scroll tick
                 wrapper.setAttribute('data-extracted', 'true');
-                results.push({ text, timePosted });
+                const hrefs = Array.from(wrapper.querySelectorAll('a[href]'))
+                    .filter(a => !a.closest('[aria-label^="Comment by"]'))
+                    .map(a => a.getAttribute('href') || '');
+                results.push({ text, timePosted, hrefs });
             } else {
                 // Also mark irrelevant posts as extracted so we don't keep checking them
                 wrapper.setAttribute('data-extracted', 'true');
@@ -252,6 +366,28 @@ export async function scrapeFacebookPage(urlOrPageName: string): Promise<any[]> 
       await new Promise(r => setTimeout(r, 2500));
     }
 
+    // Also read the inline page JSON (the first feed batch is server-rendered).
+    try {
+      const inlineBlocks: string[] = await page.evaluate(() =>
+        Array.from(document.querySelectorAll('script[type="application/json"]'))
+          .map((script) => script.textContent || '')
+          .filter((text) => text.includes('creation_time'))
+      );
+      for (const block of inlineBlocks) {
+        try {
+          collectStoryTimes(JSON.parse(block), storyTimes);
+        } catch { /* ignore malformed block */ }
+      }
+    } catch (e: any) {
+      console.log('Could not read inline page JSON:', e.message);
+    }
+
+    await Promise.race([
+      Promise.allSettled(pendingResponses),
+      new Promise((resolve) => setTimeout(resolve, 15000)),
+    ]);
+    console.log(`Collected ${storyTimes.length} story timestamps from Facebook page data.`);
+
     console.log('Taking debug screenshot...');
     await page.screenshot({ path: 'facebook_debug.png', fullPage: false });
     const html = await page.content();
@@ -266,10 +402,16 @@ export async function scrapeFacebookPage(urlOrPageName: string): Promise<any[]> 
       
       // Create a deterministic ID by hashing the cleaned text. This prevents duplicate insertions on subsequent scrapes.
       const textHash = crypto.createHash('md5').update(cleanText).digest('hex');
+      // Use the real creation time from Facebook's feed data when we have it.
+      const creationTime = resolveCreationTime(cleanText, post.hrefs || [], storyTimes);
+      const timePosted = creationTime !== undefined
+        ? new Date(creationTime * 1000).toISOString()
+        : post.timePosted;
+
       return {
         id: `fb_post_${textHash}`,
         source: urlOrPageName,
-        timePosted: post.timePosted,
+        timePosted,
         text: cleanText, // Save the cleaned text
         scrapedAt: new Date().toISOString()
       };

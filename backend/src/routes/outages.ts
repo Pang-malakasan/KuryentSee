@@ -1,6 +1,6 @@
 import { Router, Request, Response } from "express";
 import { mockOutages, OutageLocation } from "../data/outagesData.js";
-import Outage from "../models/Outage.js";
+import { getOutagesForMap } from "../models/Outage.js";
 import { parse } from "date-fns";
 
 const router = Router();
@@ -59,15 +59,12 @@ function parseTimeWindow(timeWindow: string, baseDate: Date) {
 }
 
 /**
- * Merges the 306-barangay GeoJSON foundation with active CEBECO II Facebook advisories from MongoDB.
+ * Merges the 306-barangay GeoJSON foundation with active CEBECO II Facebook advisories from the database.
  * Computes live countdowns, durations, and advance warnings for incoming outages.
  */
 export async function getLiveOutages(targetDateStr?: string): Promise<OutageLocation[]> {
   try {
-    const activeAdvisories = await Outage.find({
-      status: { $in: ["ON_GOING", "UPCOMING", "COMPLETED"] },
-      type: { $in: ["EMERGENCY_INTERRUPTION", "MANUAL_LOAD_DROPPING", "SCHEDULED_INTERRUPTION"] },
-    }).sort({ dateEffective: -1, datePosted: -1 });
+    const activeAdvisories = await getOutagesForMap();
 
     // Initialize all 306 barangays default to Normal Power
     const liveOutages: OutageLocation[] = mockOutages.map((bgy) => ({
@@ -227,12 +224,12 @@ export async function getLiveOutages(targetDateStr?: string): Promise<OutageLoca
 
     return liveOutages;
   } catch (error) {
-    console.error("[Outages API] MongoDB error, falling back to mock data:", error);
+    console.error("[Outages API] Database error, falling back to mock data:", error);
     return mockOutages;
   }
 }
 
-// GET /api/outages - List all active outage areas (connected to CEBECO II MongoDB advisories)
+// GET /api/outages - List all active outage areas (connected to CEBECO II advisories in the database)
 router.get("/", async (req: Request, res: Response) => {
   const targetDateStr = req.query.date as string | undefined;
   const data = await getLiveOutages(targetDateStr);

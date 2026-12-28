@@ -1,4 +1,4 @@
-import Outage from '../models/Outage.js';
+import { getIncompleteOutages, updateOutageStatus } from '../models/Outage.js';
 import { parse } from 'date-fns';
 
 function toPHT(date: Date): Date {
@@ -8,13 +8,13 @@ function toPHT(date: Date): Date {
 
 export async function updateOutageStatuses() {
   try {
-    const outages = await Outage.find({ status: { $ne: 'COMPLETED' } });
+    const outages = await getIncompleteOutages();
     const now = toPHT(new Date());
 
     for (const outage of outages) {
       if (outage.type === 'POWER_RESUMED') {
         outage.status = 'COMPLETED';
-        await outage.save();
+        await updateOutageStatus(outage._id, outage.status);
         continue;
       }
 
@@ -39,7 +39,7 @@ export async function updateOutageStatuses() {
 
         if (changed) {
           console.log(`[Status Updater] Updating outage ${outage._id} from UPCOMING to ${outage.status} (Unknown time window fallback)`);
-          await outage.save();
+          await updateOutageStatus(outage._id, outage.status);
         }
         continue;
       }
@@ -121,7 +121,7 @@ export async function updateOutageStatuses() {
       if (newStatus !== outage.status) {
         console.log(`[Status Updater] Updating outage ${outage._id} from ${outage.status} to ${newStatus}`);
         outage.status = newStatus;
-        await outage.save();
+        await updateOutageStatus(outage._id, newStatus);
       }
     }
   } catch (error) {

@@ -1,5 +1,11 @@
 import { GoogleGenAI } from '@google/genai';
-import Outage from '../models/Outage.js';
+import {
+    findOutageBySourcePostIdPrefix,
+    replaceOutagesForPost,
+    getOutagesWithoutReason,
+    updateOutageReason,
+    type NewOutage,
+} from '../models/Outage.js';
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
@@ -43,8 +49,8 @@ export async function processPostsWithAI(posts: any[]) {
 
     for (const post of posts) {
         try {
-            // Check if post already exists in MongoDB (matching base ID)
-            const existingOutage = await Outage.findOne({ sourcePostId: { $regex: `^${post.id}` } });
+            // Check if post already exists in the database (matching base ID)
+            const existingOutage = await findOutageBySourcePostIdPrefix(post.id);
 
             // If it exists and the text hasn't changed, skip it
             if (existingOutage && existingOutage.rawText === post.text) {
@@ -89,10 +95,8 @@ export async function processPostsWithAI(posts: any[]) {
                 });
             }
 
-            // Wipe out any old records for this post before inserting the new ones (in case post was edited)
-            await Outage.deleteMany({ sourcePostId: { $regex: `^${post.id}` } });
-
             // A single post might contain multiple outage updates. We give them unique IDs.
+            const rows: NewOutage[] = [];
             for (let i = 0; i < parsedData.length; i++) {
                 const data = parsedData[i];
                 let parsedDate = new Date();
@@ -111,8 +115,8 @@ export async function processPostsWithAI(posts: any[]) {
                     }
                 }
 
-                const updateData = {
-                    // Append index to make each schedule unique in MongoDB
+                rows.push({
+                    // Append index to make each schedule unique
                     sourcePostId: parsedData.length > 1 ? `${post.id}_${i}` : post.id,
                     type: data.type || "GRID_STATUS",
                     status: data.status || "UPCOMING",
@@ -122,10 +126,11 @@ export async function processPostsWithAI(posts: any[]) {
                     dateEffective: effectiveDate,
                     reason: data.reason || '',
                     rawText: post.text
-                };
-
-                await Outage.create(updateData);
+                });
             }
+
+            // Replace old records for this post with the new ones (in case the post was edited)
+            await replaceOutagesForPost(post.id, rows);
             parsedCount++;
             
             // Be nice to the API rate limit (even though it's high, it's good practice)
@@ -150,9 +155,7 @@ export async function backfillReasons() {
     }
 
     // Find all outages with no reason or empty reason
-    const outagesWithoutReason = await Outage.find({
-        $or: [{ reason: { $exists: false } }, { reason: '' }, { reason: null }]
-    });
+    const outagesWithoutReason = await getOutagesWithoutReason();
 
     console.log(`Found ${outagesWithoutReason.length} outages without a reason. Backfilling...`);
 
@@ -189,7 +192,7 @@ export async function backfillReasons() {
                 }
             }
 
-            await Outage.updateOne({ _id: outage._id }, { $set: { reason } });
+            await updateOutageReason(outage._id, reason);
             updated++;
             console.log(`  ✅ ${outage.sourcePostId}: ${reason}`);
 

@@ -2,11 +2,16 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import cron from "node-cron";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
 import outagesRouter from "./routes/outages.js";
 import advisoriesRouter from "./routes/advisories.js";
 import reportsRouter from "./routes/reports.js";
 import scraperRouter from "./routes/scraper.js";
-import { scrapeFacebookPage } from "./services/scraperService.js";
+import { initDb } from "./db.js";
+import { runScrapeCycle } from "./services/scrapeCycleService.js";
+import { updateOutageStatuses } from "./services/statusUpdaterService.js";
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -31,41 +36,53 @@ app.use("/api/advisories", advisoriesRouter);
 app.use("/api/reports", reportsRouter);
 app.use("/api/scraper", scraperRouter);
 
-import mongoose from "mongoose";
-import { processPostsWithAI } from "./services/aiParserService.js";
+// Serve the built frontend when it exists (production: one dyno serves API and UI)
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const frontendDist = path.resolve(currentDir, "../../frontend/dist");
+if (fs.existsSync(path.join(frontendDist, "index.html"))) {
+  app.use(express.static(frontendDist));
+  app.get("*", (req, res, next) => {
+    if (req.path.startsWith("/api/")) {
+      next();
+      return;
+    }
+    res.sendFile(path.join(frontendDist, "index.html"));
+  });
+}
 
-// Connect to MongoDB
-const mongoURI = process.env.MONGODB_URI || "mongodb://localhost:27017/kuryentsee";
-mongoose.connect(mongoURI)
-  .then(() => console.log('✅ Connected to MongoDB'))
-  .catch(err => console.error('❌ MongoDB Connection Error:', err));
+// Connect to Neon Postgres and make sure the tables exist
+initDb()
+  .then(() => console.log('✅ Connected to Neon Postgres'))
+  .catch(err => console.error('❌ Database Connection Error:', err.message));
 
 // Start Background Jobs
-console.log('⏳ Scheduling background Facebook scraper (runs every 30 minutes)...');
-import fs from 'fs';
-import path from 'path';
+// On a host that runs the scraper as a separate cron job (for example Render), set
+// DISABLE_CRON=true on the web service. The cron job runs `npm run scrape:once` instead.
+const cronDisabled = /^(1|true|yes)$/i.test(process.env.DISABLE_CRON || "");
 
-import { updateOutageStatuses } from "./services/statusUpdaterService.js";
+if (cronDisabled) {
+  console.log("⏸️ Built-in cron is OFF (DISABLE_CRON=true). Run the scraper with `npm run scrape:once`.");
+} else {
+  console.log('⏳ Scheduling background Facebook scraper (runs every 30 minutes)...');
 
-cron.schedule("*/30 * * * *", async () => {
-  console.log(`[CRON] ${new Date().toISOString()} - Running scheduled Facebook scraper...`);
-  try {
-    const pageId = process.env.FACEBOOK_PAGE_ID || 'cebeco2.official';
-    const posts = await scrapeFacebookPage(pageId);
-    console.log(`[CRON] Successfully scraped ${posts.length} posts for ${pageId}.`);
-    
-    // Run the AI Parser to update MongoDB
-    await processPostsWithAI(posts);
-    
-  } catch (error: any) {
-    console.error(`[CRON] Scraper failed:`, error.message);
-  }
-});
+  cron.schedule("*/30 * * * *", async () => {
+    console.log(`[CRON] ${new Date().toISOString()} - Running scheduled Facebook scraper...`);
+    const result = await runScrapeCycle();
+    if (result.scrapeError) {
+      console.error(`[CRON] Scraper failed:`, result.scrapeError);
+    } else {
+      console.log(`[CRON] Successfully scraped ${result.postsFound} posts.`);
+    }
+    if (result.aiError) {
+      console.error(`[CRON] AI parser failed:`, result.aiError);
+    }
+  });
 
-// Run status updater every minute
-cron.schedule("* * * * *", async () => {
-  await updateOutageStatuses();
-});
+  // Run status updater every minute
+  cron.schedule("* * * * *", async () => {
+    await updateOutageStatuses();
+  });
+}
 
 // Start server
 app.listen(PORT, () => {
@@ -73,6 +90,6 @@ app.listen(PORT, () => {
   console.log(`   - Advisories: http://localhost:${PORT}/api/advisories`);
   console.log(`   - Outages: http://localhost:${PORT}/api/outages`);
   console.log(`   - Reports: http://localhost:${PORT}/api/reports`);
-  console.log(`   - Scraper: http://localhost:${PORT}/api/scraper/facebook?url=...`);
+  console.log(`   - Scraper status: http://localhost:${PORT}/api/scraper/status`);
   console.log(`   - Health:  http://localhost:${PORT}/api/health`);
 });

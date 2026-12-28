@@ -1,12 +1,17 @@
 import { Router, Request, Response } from "express";
-import Outage from '../models/Outage.js';
+import {
+  getAllOutages,
+  getOutagesByStatuses,
+  getActiveGridAlerts,
+  getOutagesByCity,
+} from '../models/Outage.js';
 
 const router = Router();
 
 // GET /api/advisories - List all Facebook AI-parsed advisories
 router.get("/", async (_req: Request, res: Response) => {
   try {
-    const advisories = await Outage.find().sort({ dateEffective: -1, datePosted: -1 });
+    const advisories = await getAllOutages();
     res.json({ success: true, count: advisories.length, data: advisories });
   } catch (error) {
     res.status(500).json({ success: false, message: "Error fetching advisories" });
@@ -16,7 +21,7 @@ router.get("/", async (_req: Request, res: Response) => {
 // GET /api/advisories/current - List only active AI-parsed advisories
 router.get("/current", async (_req: Request, res: Response) => {
   try {
-    const advisories = await Outage.find({ status: { $in: ["UPCOMING", "ON_GOING"] } }).sort({ dateEffective: -1, datePosted: -1 });
+    const advisories = await getOutagesByStatuses(["UPCOMING", "ON_GOING"]);
     res.json({ success: true, count: advisories.length, data: advisories });
   } catch (error) {
     res.status(500).json({ success: false, message: "Error fetching current advisories" });
@@ -26,11 +31,7 @@ router.get("/current", async (_req: Request, res: Response) => {
 // GET /api/advisories/grid-alerts - List only active Grid Alerts (RED or YELLOW)
 router.get("/grid-alerts", async (_req: Request, res: Response) => {
   try {
-    const alerts = await Outage.find({ 
-      type: { $in: ["RED_ALERT", "YELLOW_ALERT"] },
-      status: { $in: ["UPCOMING", "ON_GOING"] } 
-    }).sort({ dateEffective: -1, datePosted: -1 });
-    
+    const alerts = await getActiveGridAlerts();
     res.json({ success: true, count: alerts.length, data: alerts });
   } catch (error) {
     res.status(500).json({ success: false, message: "Error fetching grid alerts" });
@@ -40,12 +41,8 @@ router.get("/grid-alerts", async (_req: Request, res: Response) => {
 // GET /api/advisories/city/:city - List advisories for a specific city or municipality
 router.get("/city/:city", async (req: Request, res: Response) => {
   try {
-    const city = req.params.city;
-    // Use regex for case-insensitive matching
-    const advisories = await Outage.find({
-      "affectedAreas.cityOrMunicipality": { $regex: new RegExp(`^${city}$`, "i") }
-    }).sort({ dateEffective: -1, datePosted: -1 });
-    
+    const city = String(req.params.city);
+    const advisories = await getOutagesByCity(city);
     res.json({ success: true, count: advisories.length, data: advisories });
   } catch (error) {
     res.status(500).json({ success: false, message: "Error fetching advisories for city" });

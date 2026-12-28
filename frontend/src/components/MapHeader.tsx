@@ -23,6 +23,7 @@ import {
 } from "lucide-react"
 import { loadUserLocation } from "@/lib/location"
 import { disablePush, enablePush, getPushState, type PushState } from "@/lib/push"
+import { installHelpMessage, promptInstall, subscribeInstallPrompt } from "@/lib/pwaInstall"
 
 export interface UserLocationInfo {
   coords: [number, number]
@@ -91,7 +92,6 @@ export function MapHeader({
     message: string
   } | null>(null)
   const [selectedIndex, setSelectedIndex] = useState<number>(-1)
-  const [installPrompt, setInstallPrompt] = useState<any>(null)
   const [pushState, setPushState] = useState<PushState>("unsupported")
   const [pushBusy, setPushBusy] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -103,20 +103,15 @@ export function MapHeader({
       (navigator as any).standalone === true)
   const showInstall = !isStandalone && !isInstalled
 
-  // Show an Install button when the browser offers PWA install.
+  // Keep the shared install prompt in sync and hide the install button after install.
   useEffect(() => {
-    const onBeforeInstall = (e: Event) => {
-      e.preventDefault()
-      setInstallPrompt(e)
-    }
-    const onInstalled = () => {
-      setInstallPrompt(null)
-      setIsInstalled(true)
-    }
-    window.addEventListener("beforeinstallprompt", onBeforeInstall)
+    const unsubscribe = subscribeInstallPrompt(() => {
+      // Prompt availability changed; nothing to store here.
+    })
+    const onInstalled = () => setIsInstalled(true)
     window.addEventListener("appinstalled", onInstalled)
     return () => {
-      window.removeEventListener("beforeinstallprompt", onBeforeInstall)
+      unsubscribe()
       window.removeEventListener("appinstalled", onInstalled)
     }
   }, [])
@@ -163,25 +158,18 @@ export function MapHeader({
   }, [mobileMenuOpen])
 
   const handleInstallClick = async () => {
-    if (installPrompt) {
-      installPrompt.prompt()
-      try {
-        await installPrompt.userChoice
-      } catch {
-        // Ignore
-      }
-      setInstallPrompt(null)
+    const outcome = await promptInstall()
+    if (outcome === "unavailable") {
+      window.alert(installHelpMessage())
       return
     }
-    const ua = navigator.userAgent || ""
-    const inApp = /FBAN|FBAV|Instagram|Messenger|Line\//i.test(ua)
-    const isIOS = /iphone|ipad|ipod/i.test(ua)
-    if (inApp) {
-      window.alert("Open this page in Chrome or Safari first, then install the app from the browser menu.")
-    } else if (isIOS) {
-      window.alert("Tap the Share button, then choose 'Add to Home Screen'.")
-    } else {
-      window.alert("Open your browser menu (three dots), then choose 'Install app' or 'Add to Home screen'.")
+    if (outcome === "accepted") {
+      setIsInstalled(true)
+      try {
+        await enablePush(loadUserLocation())
+      } catch {
+        // Ignore notification errors here.
+      }
     }
   }
 

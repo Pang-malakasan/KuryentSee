@@ -5,11 +5,13 @@ import Layout from '@/components/Layout'
 import MapView from '@/pages/MapView'
 import ComingSoonPage from '@/pages/ComingSoonPage'
 import LocationSetup from '@/components/LocationSetup'
+import InstallPromptToast from '@/components/InstallPromptToast'
 import { loadUserLocation, type UserLocation } from '@/lib/location'
 
 function App() {
   const [location, setLocation] = useState<UserLocation | null>(() => loadUserLocation())
   const [isEditingLocation, setIsEditingLocation] = useState(false)
+  const [showInstallTip, setShowInstallTip] = useState(false)
 
   const showLocationPicker = !location || isEditingLocation
 
@@ -70,8 +72,13 @@ function App() {
           onComplete={(next) => {
             setLocation(next)
             setIsEditingLocation(false)
+            setShowInstallTip(true)
           }}
         />
+      )}
+
+      {!showLocationPicker && location && showInstallTip && (
+        <InstallPromptToast location={location} onClose={() => setShowInstallTip(false)} />
       )}
     </>
   )

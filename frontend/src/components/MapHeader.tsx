@@ -15,8 +15,13 @@ import {
   CheckCircle2,
   Info,
   Home,
-  CloudRain
+  CloudRain,
+  Download,
+  Bell,
+  BellOff
 } from "lucide-react"
+import { loadUserLocation } from "@/lib/location"
+import { disablePush, enablePush, getPushState, type PushState } from "@/lib/push"
 
 export interface UserLocationInfo {
   coords: [number, number]
@@ -42,6 +47,7 @@ interface MapHeaderProps {
   onClearHome?: () => void
   onClearSearch?: () => void
   onSearchOpenChange?: (isOpen: boolean) => void
+  onChangeLocation?: () => void
 }
 
 interface SearchItem {
@@ -69,6 +75,7 @@ export function MapHeader({
   onClearHome: _onClearHome,
   onClearSearch,
   onSearchOpenChange,
+  onChangeLocation,
 }: MapHeaderProps) {
   const { map, isLoaded } = useMap()
   const [query, setQuery] = useState("")
@@ -83,6 +90,65 @@ export function MapHeader({
     message: string
   } | null>(null)
   const [selectedIndex, setSelectedIndex] = useState<number>(-1)
+  const [installPrompt, setInstallPrompt] = useState<any>(null)
+  const [pushState, setPushState] = useState<PushState>("unsupported")
+  const [pushBusy, setPushBusy] = useState(false)
+
+  // Show an Install button when the browser offers PWA install.
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault()
+      setInstallPrompt(e)
+    }
+    const onInstalled = () => setInstallPrompt(null)
+    window.addEventListener("beforeinstallprompt", onBeforeInstall)
+    window.addEventListener("appinstalled", onInstalled)
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall)
+      window.removeEventListener("appinstalled", onInstalled)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    getPushState().then((state) => {
+      if (active) setPushState(state)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const handleAlertsClick = async () => {
+    if (pushBusy) return
+    if (pushState === "denied") {
+      window.alert("Notifications are blocked. Allow them for this site in your browser settings.")
+      return
+    }
+    setPushBusy(true)
+    try {
+      if (pushState === "on") {
+        setPushState(await disablePush())
+      } else {
+        setPushState(await enablePush(loadUserLocation()))
+      }
+    } catch (error: any) {
+      window.alert(error?.message || "Could not change alert settings.")
+    } finally {
+      setPushBusy(false)
+    }
+  }
+
+  const handleInstallClick = async () => {
+    if (!installPrompt) return
+    installPrompt.prompt()
+    try {
+      await installPrompt.userChoice
+    } catch {
+      // Ignore
+    }
+    setInstallPrompt(null)
+  }
 
   const inputRef = useRef<HTMLInputElement>(null)
   const searchContainerRef = useRef<HTMLDivElement>(null)
@@ -385,6 +451,35 @@ export function MapHeader({
     }
   }
 
+  // Go to the saved barangay and open its status card when the home barangay is set or changed.
+  const lastFlownHomeRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!homeLocation) {
+      lastFlownHomeRef.current = null
+      return
+    }
+    const homeId = homeLocation.matchedBarangay?.id
+    if (!homeId || !map || !isLoaded) return
+    if (lastFlownHomeRef.current === homeId) return
+    lastFlownHomeRef.current = homeId
+
+    // Fly to the barangay in 3D mode and open its status card.
+    map.stop()
+    map.flyTo({
+      center: homeLocation.coords,
+      zoom: 15.2,
+      pitch: 62,
+      bearing: -25,
+      duration: 2400,
+      curve: 1.42,
+      essential: true,
+    })
+    if (onSelectOutage && homeId) {
+      onSelectOutage(homeId)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [homeLocation, map, isLoaded])
+
   const gridStatusLabel = hasRedAlert
     ? "Red Alert"
     : hasYellowAlert
@@ -625,6 +720,61 @@ export function MapHeader({
 
       {/* ── Right: Home Barangay Shortcut & Live Grid Condition Chip ── */}
       <div className="flex items-center gap-2 shrink-0">
+        {pushState !== "unsupported" && (
+          <button
+            type="button"
+            onClick={handleAlertsClick}
+            disabled={pushBusy}
+            title={
+              pushState === "on"
+                ? "Barangay alerts are on. Click to turn off."
+                : pushState === "denied"
+                ? "Notifications are blocked in your browser settings"
+                : "Get alerts only for your saved barangay"
+            }
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition-all active:scale-95 shadow-2xs cursor-pointer disabled:opacity-60 ${
+              pushState === "on"
+                ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                : pushState === "denied"
+                ? "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed"
+                : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+            }`}
+          >
+            {pushState === "on" ? (
+              <Bell className="size-3.5 text-emerald-600" />
+            ) : (
+              <BellOff className="size-3.5 text-slate-500" />
+            )}
+            <span className="hidden lg:inline">
+              {pushState === "on" ? "Alerts on" : "Alerts off"}
+            </span>
+          </button>
+        )}
+
+        {installPrompt && (
+          <button
+            type="button"
+            onClick={handleInstallClick}
+            title="Install KuryentSee on this device"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white border border-blue-600 text-xs font-semibold transition-all active:scale-95 shadow-2xs cursor-pointer"
+          >
+            <Download className="size-3.5" />
+            <span className="hidden lg:inline">Install app</span>
+          </button>
+        )}
+
+        {onChangeLocation && (
+          <button
+            type="button"
+            onClick={onChangeLocation}
+            title="Change your saved province, city, and barangay"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold transition-all active:scale-95 shadow-2xs cursor-pointer"
+          >
+            <MapPin className="size-3.5 text-blue-600" />
+            <span className="hidden lg:inline">Change area</span>
+          </button>
+        )}
+
         {homeLocation && (
           <button
             type="button"

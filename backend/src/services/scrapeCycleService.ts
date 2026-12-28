@@ -2,6 +2,7 @@ import { scrapeFacebookPage } from "./scraperService.js";
 import { processPostsWithAI } from "./aiParserService.js";
 import { recordScrapeRun } from "../models/ScraperStatus.js";
 import { updateOutageStatuses } from "./statusUpdaterService.js";
+import { notifyUsersForOutages } from "./pushService.js";
 
 export interface ScrapeCycleResult {
   postsFound: number;
@@ -32,7 +33,13 @@ export async function runScrapeCycle(): Promise<ScrapeCycleResult> {
   console.log(`[Scrape] Successfully scraped ${posts.length} posts for ${pageId}.`);
 
   try {
-    await processPostsWithAI(posts);
+    const { savedOutages } = await processPostsWithAI(posts);
+    // Send barangay-only push alerts for newly parsed advisories.
+    try {
+      await notifyUsersForOutages(savedOutages);
+    } catch (error: any) {
+      console.error(`[Push] Notification step failed:`, error?.message || error);
+    }
   } catch (error: any) {
     console.error(`[Scrape] AI parser failed:`, error.message);
     await refreshOutageStatuses();

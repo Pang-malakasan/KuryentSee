@@ -8,11 +8,14 @@ import {
 } from '../models/Outage.js';
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash';
 
 const SYSTEM_PROMPT = `
 You are a highly accurate AI assistant that parses Facebook posts from a power distribution utility (Cebeco II) and extracts structured data about power outages, advisories, and load dropping.
 
-Your goal is to return a JSON array where each object matches this schema:
+The user message contains one or more posts. Each post has a "Post ID", "Current Time (Scraped At)", "Post Date String", and "Post Text".
+
+Your goal is to return ONE JSON object. Each key must be the exact Post ID from the message. Each value must be an array where every object matches this schema:
 {
   "type": "RED_ALERT" | "YELLOW_ALERT" | "MANUAL_LOAD_DROPPING" | "SCHEDULED_INTERRUPTION" | "EMERGENCY_INTERRUPTION" | "POWER_RESUMED" | "GRID_STATUS",
   "status": "UPCOMING", // ALWAYS set to UPCOMING initially, backend will calculate current status
@@ -28,73 +31,126 @@ Your goal is to return a JSON array where each object matches this schema:
   "dateEffectiveISO": "The ISO 8601 formatted date of when the scheduled power interruption or alert will take effect. If the text mentions a specific date (e.g. '13 September 2026', 'September 10'), use that. If not explicitly mentioned, default to the datePostedISO."
 }
 
+Example output shape (replace with real Post IDs and data):
+{
+  "fb_post_aaaa": [ { "type": "SCHEDULED_INTERRUPTION", "status": "UPCOMING", "affectedAreas": [], "timeWindow": "8:00 AM - 12:00 NN", "reason": "Line maintenance", "datePostedISO": "2026-09-10T08:00:00.000Z", "dateEffectiveISO": "2026-09-13T00:00:00.000Z" } ],
+  "fb_post_bbbb": []
+}
+
 IMPORTANT INSTRUCTIONS:
-- If the post lists MULTIPLE different time schedules/windows (e.g., 5:00 PM - 6:00 PM, 6:00 PM - 7:00 PM) for outages OR for alerts (like YELLOW ALERT and RED ALERT), you MUST create a SEPARATE JSON object in the array for EACH time window/alert, containing ONLY the affected areas that fall under that specific time window. Do not merge them into a single object.
+- Return a key for EVERY Post ID in the input. If a post is not about a power outage, advisory, load dropping, or grid status, return an empty array [] for that Post ID.
+- NEVER use a post's text as a key. Use only the exact Post ID shown after "Post ID:".
+- If the post lists MULTIPLE different time schedules/windows (e.g., 5:00 PM - 6:00 PM, 6:00 PM - 7:00 PM) for outages OR for alerts (like YELLOW ALERT and RED ALERT), you MUST create a SEPARATE JSON object in that post's array for EACH time window/alert, containing ONLY the affected areas that fall under that specific time window. Do not merge them into a single object.
 - If the post indicates a start time but no end time (e.g., "Power went off: 3:36 PM" or "Starts at 4:00 PM"), set the timeWindow to that time followed by "- onwards" (e.g., "3:36 PM - onwards"). Do not leave it as "Unknown".
 - If the post says "POWER RESUMED" or "Power Resumed", set type to POWER_RESUMED and status to COMPLETED.
 - If the post says "STATUS: ON-GOING", set status to ON_GOING.
 - If the post states that an area has been removed from the affected areas (e.g. "Carmen and Catmon removed from affected areas"), DO NOT include those areas in the affectedAreas array.
 - Extract all municipalities/cities (like Bogo City, Tabuelan, San Remigio, Sogod, Catmon, Carmen, Tabogon, Borbon, Tuburan, etc.) and group their barangays under them.
-- Return ONLY the JSON array, no markdown formatting (\`\`\`json) or extra text.
+- Return ONLY the JSON object, no markdown formatting (\`\`\`json) or extra text.
 `;
 
-export async function processPostsWithAI(posts: any[]) {
+// Send all new/changed posts to Gemini in one request, then save each post's results.
+export async function processPostsWithAI(posts: any[]): Promise<{ savedOutages: NewOutage[] }> {
     if (!process.env.GEMINI_API_KEY) {
         console.warn("⚠️ GEMINI_API_KEY is not set in .env. Skipping AI Parsing.");
-        return;
+        return { savedOutages: [] };
     }
 
-    let parsedCount = 0;
+    const pendingPosts: any[] = [];
     let skippedCount = 0;
 
+    // Pick only new posts or posts whose text changed.
     for (const post of posts) {
         try {
-            // Check if post already exists in the database (matching base ID)
             const existingOutage = await findOutageBySourcePostIdPrefix(post.id);
-
-            // If it exists and the text hasn't changed, skip it
             if (existingOutage && existingOutage.rawText === post.text) {
                 skippedCount++;
                 continue;
             }
+            pendingPosts.push(post);
+        } catch (error: any) {
+            console.error(`Could not check existing post ${post.id}:`, error?.message || error);
+        }
+    }
 
-            console.log(`Sending post to Gemini for parsing: ${post.id}`);
+    if (pendingPosts.length === 0) {
+        console.log(`✅ AI Parsing Complete. Parsed: 0 | Skipped (No Changes): ${skippedCount}`);
+        return { savedOutages: [] };
+    }
 
-            // If it exists but text is different, or if it's brand new, send to AI
-            const response = await ai.models.generateContent({
-                model: 'gemini-3.5-flash',
-                contents: `Current Time (Scraped At): ${post.scrapedAt || new Date().toISOString()}\nPost Date String: ${post.timePosted}\n\nPost Text:\n${post.text}`,
-                config: {
-                    systemInstruction: SYSTEM_PROMPT,
-                    temperature: 0.1, // Keep it deterministic
-                    responseMimeType: "application/json",
-                }
-            });
+    console.log(`Sending ${pendingPosts.length} post(s) to Gemini in one request: ${pendingPosts.map((p) => p.id).join(', ')}`);
 
-            const responseText = response.text || "[]";
-            let parsedData;
-            try {
-                parsedData = JSON.parse(responseText);
-                // Ensure it's always an array even if the AI returned a single object
-                if (!Array.isArray(parsedData)) {
-                    parsedData = [parsedData];
-                }
-            } catch (e) {
-                console.error(`Failed to parse JSON from Gemini for ${post.id}: ${responseText}`);
-                continue;
+    const postsBlock = pendingPosts
+        .map(
+            (post, index) =>
+                `--- POST ${index + 1} ---\nPost ID: ${post.id}\nCurrent Time (Scraped At): ${post.scrapedAt || new Date().toISOString()}\nPost Date String: ${post.timePosted}\n\nPost Text:\n${post.text}`
+        )
+        .join('\n\n');
+
+    let response: any;
+    try {
+        response = await ai.models.generateContent({
+            model: GEMINI_MODEL,
+            contents: postsBlock,
+            config: {
+                systemInstruction: SYSTEM_PROMPT,
+                temperature: 0.1, // Keep it deterministic
+                responseMimeType: "application/json",
             }
+        });
+    } catch (error: any) {
+        const message = error?.message || String(error);
+        if (error?.status === 429 || message.includes('RESOURCE_EXHAUSTED') || message.includes('exceeded your current quota')) {
+            console.error(`Gemini quota exceeded. ${message.slice(0, 200)}`);
+            throw new Error('Gemini API quota exceeded. New posts will be parsed after the quota resets.');
+        }
+        throw new Error(`Gemini request failed: ${message.slice(0, 300)}`);
+    }
 
-            // If the AI didn't find any outages, still save a dummy record so we don't parse it again
-            if (parsedData.length === 0) {
-                parsedData.push({
-                    type: "GRID_STATUS",
-                    status: "COMPLETED",
-                    affectedAreas: [],
-                    timeWindow: "None",
-                    datePostedISO: post.scrapedAt || new Date().toISOString()
-                });
-            }
+    const responseText = (response.text || "{}").trim();
+    let parsed: any;
+    try {
+        const cleaned = responseText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+        parsed = JSON.parse(cleaned);
+    } catch (e) {
+        throw new Error(`Gemini returned invalid JSON: ${responseText.slice(0, 300)}`);
+    }
 
+    // Expected shape: { "<postId>": [ ...outages ] }. Also accept a bare array for a single post.
+    let resultsById: Record<string, any[]> = {};
+    if (Array.isArray(parsed)) {
+        if (pendingPosts.length === 1) resultsById[pendingPosts[0].id] = parsed;
+    } else if (parsed && typeof parsed === 'object') {
+        resultsById = parsed as Record<string, any[]>;
+        if (resultsById.posts && typeof resultsById.posts === 'object' && !Array.isArray(resultsById.posts)) {
+            resultsById = resultsById.posts as Record<string, any[]>;
+        }
+    }
+
+    let parsedCount = 0;
+    let missingCount = 0;
+    const savedOutages: NewOutage[] = [];
+
+    for (const post of pendingPosts) {
+        const raw = resultsById[post.id];
+        if (!Array.isArray(raw)) {
+            missingCount++;
+            console.warn(`Gemini did not return a result for ${post.id}. It will be retried next run.`);
+            continue;
+        }
+
+        const parsedData: any[] = raw.length > 0
+            ? raw
+            : [{
+                type: "GRID_STATUS",
+                status: "COMPLETED",
+                affectedAreas: [],
+                timeWindow: "None",
+                datePostedISO: post.scrapedAt || new Date().toISOString(),
+                reason: "No reason specified",
+            }];
+
+        try {
             // A single post might contain multiple outage updates. We give them unique IDs.
             const rows: NewOutage[] = [];
             for (let i = 0; i < parsedData.length; i++) {
@@ -131,17 +187,23 @@ export async function processPostsWithAI(posts: any[]) {
 
             // Replace old records for this post with the new ones (in case the post was edited)
             await replaceOutagesForPost(post.id, rows);
+            savedOutages.push(...rows);
             parsedCount++;
-            
-            // Be nice to the API rate limit (even though it's high, it's good practice)
-            await new Promise(r => setTimeout(r, 1000)); 
-
-        } catch (error) {
-            console.error(`Error processing post ${post.id} with AI:`, error);
+        } catch (error: any) {
+            console.error(`Could not save parsed post ${post.id}:`, error?.message || error);
         }
     }
 
-    console.log(`✅ AI Parsing Complete. Parsed: ${parsedCount} | Skipped (No Changes): ${skippedCount}`);
+    console.log(
+        `✅ AI Parsing Complete in 1 request. Parsed: ${parsedCount} | Skipped (No Changes): ${skippedCount}` +
+        (missingCount > 0 ? ` | Missing from AI: ${missingCount}` : '')
+    );
+
+    if (missingCount > 0 && parsedCount === 0) {
+        throw new Error(`Gemini did not return results for ${missingCount} post(s).`);
+    }
+
+    return { savedOutages };
 }
 
 /**
@@ -174,7 +236,7 @@ export async function backfillReasons() {
             for (let attempt = 0; attempt < 3; attempt++) {
                 try {
                     const response = await ai.models.generateContent({
-                        model: 'gemini-3.5-flash',
+                        model: GEMINI_MODEL,
                         contents: `Extract the main reason WHY this power outage or advisory is happening from the following post. Return ONLY a short 1-sentence reason (no quotes, no JSON, just the sentence). If no specific reason is mentioned, return "No reason specified".\n\nPost:\n${outage.rawText}`,
                         config: {
                             temperature: 0.1,

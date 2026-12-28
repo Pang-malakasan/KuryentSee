@@ -81,4 +81,31 @@ export async function initDb() {
       updated_at timestamptz NOT NULL DEFAULT now()
     )
   `);
+
+  await query(`
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      endpoint text PRIMARY KEY,
+      p256dh text NOT NULL,
+      auth text NOT NULL,
+      barangay_key text NOT NULL,
+      barangay_id text NOT NULL DEFAULT '',
+      barangay_name text NOT NULL,
+      city text NOT NULL DEFAULT '',
+      province text NOT NULL DEFAULT 'Cebu',
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+
+  await query(
+    `CREATE INDEX IF NOT EXISTS push_subscriptions_barangay_idx ON push_subscriptions (barangay_key)`
+  );
+
+  await query(`
+    CREATE TABLE IF NOT EXISTS push_notifications_sent (
+      advisory_key text NOT NULL,
+      barangay_key text NOT NULL,
+      sent_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (advisory_key, barangay_key)
+    )
+  `);
 }

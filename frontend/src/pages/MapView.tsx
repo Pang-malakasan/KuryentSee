@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import { useOutletContext } from "react-router-dom";
 import {
   Map,
   MapGeoJSON,
@@ -403,6 +404,7 @@ function MunicipalityBarangayDropdown({
 }
 
 export default function MapView() {
+  const { onChangeLocation } = (useOutletContext<{ onChangeLocation?: () => void }>() || {}) as { onChangeLocation?: () => void };
   const [outages, setOutages] = useState<OutageLocation[]>(mockOutages);
   const [activePopup, setActivePopup] = useState<string | null>(null);
   const [selectedCity, setSelectedCity] = useState<string | null>(null);
@@ -510,29 +512,38 @@ export default function MapView() {
 
   const HOME_STORAGE_KEY = "kuryentsee_home_barangay";
 
-  // Restore saved home barangay on mount / outages load
+  // Restore saved home barangay on mount / outages load, and when the user picks a new area.
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(HOME_STORAGE_KEY);
-      if (raw) {
-        const saved = JSON.parse(raw);
-        if (saved && saved.coords && Array.isArray(saved.coords)) {
-          const match = matchCoordinatesToBarangays(saved.coords, outages);
-          setUserLocation({
-            coords: saved.coords,
-            accuracy: 0,
-            matchedBarangay: match.exactMatch,
-            closestBarangay: match.closest,
-            closestDistanceKm: match.closestDistanceKm,
-            isNearBoundary: match.isNearBoundary,
-            isManual: true,
-            isHome: true,
-          });
+    const applySavedHome = () => {
+      try {
+        const raw = localStorage.getItem(HOME_STORAGE_KEY);
+        if (raw) {
+          const saved = JSON.parse(raw);
+          if (saved && saved.coords && Array.isArray(saved.coords)) {
+            const match = matchCoordinatesToBarangays(saved.coords, outages);
+            const byId = saved.barangayId
+              ? outages.find((o) => o.id === saved.barangayId) || null
+              : null;
+            setUserLocation({
+              coords: saved.coords,
+              accuracy: 0,
+              matchedBarangay: byId || match.exactMatch,
+              closestBarangay: byId || match.closest,
+              closestDistanceKm: byId ? 0 : match.closestDistanceKm,
+              isNearBoundary: byId ? false : match.isNearBoundary,
+              isManual: true,
+              isHome: true,
+            });
+          }
         }
+      } catch {
+        // Ignore
       }
-    } catch {
-      // Ignore
-    }
+    };
+
+    applySavedHome();
+    window.addEventListener("kuryentsee:location-changed", applySavedHome);
+    return () => window.removeEventListener("kuryentsee:location-changed", applySavedHome);
   }, [outages]);
 
   const handleSaveHome = (info?: UserLocationInfo) => {
@@ -607,6 +618,7 @@ export default function MapView() {
             setActivePopup(null);
           }}
           onSearchOpenChange={(open) => setIsSearchOpen(open)}
+          onChangeLocation={onChangeLocation}
         />
         <ViewToggle />
 

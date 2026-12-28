@@ -9,6 +9,7 @@ import outagesRouter from "./routes/outages.js";
 import advisoriesRouter from "./routes/advisories.js";
 import reportsRouter from "./routes/reports.js";
 import scraperRouter from "./routes/scraper.js";
+import pushRouter from "./routes/push.js";
 import { initDb } from "./db.js";
 import { runScrapeCycle } from "./services/scrapeCycleService.js";
 
@@ -34,6 +35,7 @@ app.use("/api/outages", outagesRouter);
 app.use("/api/advisories", advisoriesRouter);
 app.use("/api/reports", reportsRouter);
 app.use("/api/scraper", scraperRouter);
+app.use("/api/push", pushRouter);
 
 // Serve the built frontend when it exists (production: one dyno serves API and UI)
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -87,5 +89,6 @@ app.listen(PORT, () => {
   console.log(`   - Outages: http://localhost:${PORT}/api/outages`);
   console.log(`   - Reports: http://localhost:${PORT}/api/reports`);
   console.log(`   - Scraper status: http://localhost:${PORT}/api/scraper/status`);
+  console.log(`   - Push public key: http://localhost:${PORT}/api/push/public-key`);
   console.log(`   - Health:  http://localhost:${PORT}/api/health`);
 });

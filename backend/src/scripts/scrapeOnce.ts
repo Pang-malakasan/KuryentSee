@@ -22,6 +22,11 @@ async function main() {
 
   console.log(`[ScrapeOnce] Done in ${seconds}s. Posts found: ${result.postsFound}.`);
 
+  if (result.postsFound === 0) {
+    console.error(`[ScrapeOnce] No posts found. The cookies may be expired, or Facebook blocked the page.`);
+    process.exitCode = 1;
+  }
+
   if (result.aiError) {
     console.error(`[ScrapeOnce] AI parse failed: ${result.aiError}`);
     process.exitCode = 1;

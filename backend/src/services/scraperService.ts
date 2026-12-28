@@ -6,6 +6,7 @@ import path from 'path';
 const require = createRequire(import.meta.url);
 const puppeteer = require('puppeteer-extra');
 const StealthPlugin = require('puppeteer-extra-plugin-stealth');
+import { loadFacebookCookies } from '../models/Settings.js';
 
 puppeteer.use(StealthPlugin());
 
@@ -110,18 +111,18 @@ export async function scrapeFacebookPage(urlOrPageName: string): Promise<any[]> 
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 2000 });
 
-    // Load cookies from .env
-    const cookiesString = process.env.FACEBOOK_COOKIES;
-    if (cookiesString) {
+    // Load cookies from Neon first, then from the FACEBOOK_COOKIES env var
+    const cookieData = await loadFacebookCookies();
+    if (cookieData) {
+      const sourceLabel = cookieData.source === 'neon' ? 'Neon app_settings' : 'FACEBOOK_COOKIES env var';
       try {
-        console.log('Found FACEBOOK_COOKIES in .env, injecting cookies into browser...');
-        const cookies = JSON.parse(cookiesString);
-        await page.setCookie(...cookies);
+        console.log(`Injecting Facebook cookies from ${sourceLabel}...`);
+        await page.setCookie(...cookieData.cookies);
       } catch (e: any) {
-        console.error('Failed to parse FACEBOOK_COOKIES from .env:', e.message);
+        console.error(`Failed to inject cookies from ${sourceLabel}:`, e.message);
       }
     } else {
-      console.warn('⚠️ No FACEBOOK_COOKIES found in .env. Facebook will likely block this request.');
+      console.warn('⚠️ No valid FACEBOOK_COOKIES found in Neon or env. Facebook will likely block this request.');
     }
 
     // The time shown on the page is often missing or garbled, but Facebook's own
@@ -172,7 +173,7 @@ export async function scrapeFacebookPage(urlOrPageName: string): Promise<any[]> 
       } catch { /* ignore debug save error */ }
 
       if (loginWall) {
-        throw new Error('Facebook login wall found. The FACEBOOK_COOKIES session is expired or invalid. Get new cookies and update FACEBOOK_COOKIES.');
+        throw new Error('Facebook login wall found. The FACEBOOK_COOKIES session is expired or invalid. Get new cookies and save them with `npm run set:cookies -- cookies.json` (or update the FACEBOOK_COOKIES env var).');
       }
       console.log('⚠️ Warning: No posts found after 15s. Facebook might be blocking us with a login wall or captcha. Check facebook_debug.png!');
     }

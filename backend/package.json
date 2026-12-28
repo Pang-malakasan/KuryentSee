@@ -10,7 +10,8 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "scrape:once": "node dist/scripts/scrapeOnce.js"
+    "scrape:once": "node dist/scripts/scrapeOnce.js",
+    "set:cookies": "tsx src/scripts/setCookies.ts"
   },
   "dependencies": {
     "@google/genai": "^2.22.0",

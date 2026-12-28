@@ -59,6 +59,6 @@ export async function getScraperStatus() {
     lastError: row.last_error,
     message: healthy
       ? `The scraper is working. The last run got ${row.posts_last_run} posts.`
-      : `The scraper is not working: ${row.last_error} Update FACEBOOK_COOKIES.`,
+      : `The scraper is not working: ${row.last_error} Get new cookies and save them with \`npm run set:cookies -- cookies.json\`.`
   };
 }

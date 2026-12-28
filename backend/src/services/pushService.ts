@@ -78,8 +78,13 @@ function isNotifiable(outage: NewOutage): boolean {
   return outage.status !== "COMPLETED";
 }
 
-function buildBody(outage: NewOutage): string {
+function buildBody(outage: NewOutage, barangayName: string, city: string): string {
   const parts: string[] = [];
+  if (barangayName) {
+    parts.push(city ? `${barangayName}, ${city}` : barangayName);
+  } else if (city) {
+    parts.push(city);
+  }
   if (outage.timeWindow && outage.timeWindow !== "Unknown" && outage.timeWindow !== "None") {
     parts.push(outage.timeWindow);
   }
@@ -88,7 +93,7 @@ function buildBody(outage: NewOutage): string {
   }
   parts.push("Tap to view details.");
   const body = parts.join(" • ");
-  return body.length > 180 ? `${body.slice(0, 177)}...` : body;
+  return body.length > 220 ? `${body.slice(0, 217)}...` : body;
 }
 
 interface PendingNotification {
@@ -128,7 +133,7 @@ export async function notifyUsersForOutages(
             advisoryKey: postId,
             barangayKey,
             title: TYPE_LABELS[outage.type] || "KuryentSee alert",
-            body: buildBody(outage),
+            body: buildBody(outage, barangay, area.cityOrMunicipality || ""),
             outage,
           });
         }

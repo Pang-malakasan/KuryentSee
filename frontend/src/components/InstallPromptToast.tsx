@@ -23,7 +23,7 @@ export default function InstallPromptToast({ location, onClose }: InstallPromptT
     if (outcome === "unavailable") {
       window.alert(installHelpMessage());
     }
-    if (outcome !== "dismissed" && isPushSupported()) {
+    if (outcome === "accepted" && isPushSupported()) {
       try {
         await enablePush(location);
       } catch {

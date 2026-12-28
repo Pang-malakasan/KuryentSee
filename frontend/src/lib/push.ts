@@ -9,9 +9,17 @@ const SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000;
 let lastSyncedAt = 0;
 let connectivityWatched = false;
 
+// In-app browsers (Messenger, Facebook, Instagram, LINE) have no push service.
+export function isInAppBrowser(): boolean {
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
+  return /FBAN|FBAV|FB_IAB|FB4A|Instagram|Messenger|Line\//i.test(ua);
+}
+
 export function isPushSupported(): boolean {
   return (
     typeof window !== "undefined" &&
+    window.isSecureContext !== false &&
+    !isInAppBrowser() &&
     "serviceWorker" in navigator &&
     "PushManager" in window &&
     "Notification" in window
@@ -80,10 +88,20 @@ export async function enablePush(location: UserLocation | null): Promise<PushSta
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
   if (!sub) {
-    sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
-    });
+    try {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
+      });
+    } catch (error: any) {
+      const raw = error?.message || String(error);
+      if (/push service|Registration failed|AbortError|not supported|denied/i.test(raw)) {
+        throw new Error(
+          "This browser cannot receive push alerts. Open the site in Chrome on Android, or add it to the Home Screen on iPhone, allow notifications, then turn alerts on again."
+        );
+      }
+      throw error;
+    }
   }
 
   await postSubscription(sub, location);

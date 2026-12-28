@@ -1,6 +1,6 @@
 // KuryentSee service worker: app-shell cache for install support and
-// barangay-targeted push notification handling for later.
-const CACHE_NAME = "kuryentsee-v1";
+// barangay-targeted push notifications.
+const CACHE_NAME = "kuryentsee-v2";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -105,6 +105,8 @@ function getSavedLocation() {
 
 // A notification is shown ONLY when the payload lists the user's saved barangay.
 // Payload shape: { title, body, url, barangays: ["Anonang Norte", ...] } or { barangay: "..." }
+// The push service keeps the message while the phone is offline or powered off and
+// delivers it when the device gets network again.
 self.addEventListener("push", (event) => {
   event.waitUntil(
     (async () => {
@@ -132,9 +134,12 @@ self.addEventListener("push", (event) => {
 
       await self.registration.showNotification(data.title || "KuryentSee", {
         body: data.body || "",
-        icon: "/icons/icon-192.png",
-        badge: "/icons/icon-192.png",
+        icon: new URL("/icons/icon-192.png", self.location.origin).href,
+        badge: new URL("/icons/icon-192.png", self.location.origin).href,
         tag: data.tag || "kuryentsee-advisory",
+        renotify: true,
+        requireInteraction: false,
+        vibrate: [120, 60, 120],
         data: { url: data.url || "/" },
       });
     })()
@@ -143,16 +148,67 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || "/";
+  const targetUrl = new URL(
+    (event.notification.data && event.notification.data.url) || "/",
+    self.location.origin
+  ).href;
+
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
-        if ("focus" in client) {
-          client.navigate(targetUrl).catch(() => {});
-          return client.focus();
+        if (new URL(client.url).origin === self.location.origin) {
+          if ("navigate" in client) client.navigate(targetUrl).catch(() => {});
+          if ("focus" in client) return client.focus();
         }
       }
       if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
     })
+  );
+});
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
+  const output = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) output[i] = raw.charCodeAt(i);
+  return output;
+}
+
+// The browser can replace the push subscription (for example after a long offline
+// period or an app restart). Re-subscribe and save the new one with the same barangay.
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const saved = await getSavedLocation();
+        if (!saved || !saved.barangay) return;
+
+        const keyRes = await fetch("/api/push/public-key", {
+          headers: { Accept: "application/json" },
+        });
+        if (!keyRes.ok) return;
+        const keyData = await keyRes.json();
+        if (!keyData.publicKey) return;
+
+        const subscription =
+          event.newSubscription ||
+          (await self.registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
+          }));
+
+        await fetch("/api/push/subscribe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            subscription: subscription.toJSON(),
+            location: saved,
+          }),
+        });
+      } catch {
+        // The next app start or online event re-syncs the subscription.
+      }
+    })()
   );
 });

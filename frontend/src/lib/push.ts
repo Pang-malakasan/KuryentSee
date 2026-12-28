@@ -1,7 +1,13 @@
 // Browser push subscription helpers (barangay-only alerts).
-import type { UserLocation } from "./location";
+// Keeps the server subscription fresh after restarts, offline periods, and
+// when the browser changes the push endpoint.
+import { loadUserLocation, type UserLocation } from "./location";
 
 export type PushState = "unsupported" | "off" | "on" | "denied";
+
+const SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000;
+let lastSyncedAt = 0;
+let connectivityWatched = false;
 
 export function isPushSupported(): boolean {
   return (
@@ -33,6 +39,17 @@ async function postSubscription(sub: PushSubscription, location: UserLocation): 
   }
 }
 
+async function getPublicKey(): Promise<string | null> {
+  try {
+    const keyRes = await fetch("/api/push/public-key");
+    const keyData = await keyRes.json().catch(() => ({}));
+    if (!keyRes.ok || !keyData.publicKey) return null;
+    return keyData.publicKey as string;
+  } catch {
+    return null;
+  }
+}
+
 export async function getPushState(): Promise<PushState> {
   if (!isPushSupported()) return "unsupported";
   try {
@@ -55,10 +72,9 @@ export async function enablePush(location: UserLocation | null): Promise<PushSta
   if (permission === "denied") return "denied";
   if (permission !== "granted") return "off";
 
-  const keyRes = await fetch("/api/push/public-key");
-  const keyData = await keyRes.json().catch(() => ({}));
-  if (!keyRes.ok || !keyData.publicKey) {
-    throw new Error(keyData.message || "Push alerts are not set up on the server yet.");
+  const publicKey = await getPublicKey();
+  if (!publicKey) {
+    throw new Error("Push alerts are not set up on the server yet.");
   }
 
   const reg = await navigator.serviceWorker.ready;
@@ -66,11 +82,12 @@ export async function enablePush(location: UserLocation | null): Promise<PushSta
   if (!sub) {
     sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(keyData.publicKey) as BufferSource,
+      applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
     });
   }
 
   await postSubscription(sub, location);
+  lastSyncedAt = Date.now();
   return "on";
 }
 
@@ -88,6 +105,7 @@ export async function disablePush(): Promise<PushState> {
       }).catch(() => {});
       await sub.unsubscribe().catch(() => {});
     }
+    lastSyncedAt = 0;
   } catch {
     // Ignore
   }
@@ -100,8 +118,57 @@ export async function updatePushLocation(location: UserLocation): Promise<void> 
   try {
     const reg = await navigator.serviceWorker.ready;
     const sub = await reg.pushManager.getSubscription();
-    if (sub) await postSubscription(sub, location);
+    if (sub) {
+      await postSubscription(sub, location);
+      lastSyncedAt = Date.now();
+    }
   } catch {
     // Ignore
   }
+}
+
+// Make sure the browser still has a subscription and the server knows it.
+// Runs on app start, when the device comes back online, and when the tab wakes,
+// so pushes keep working after an offline period or a phone restart.
+export async function syncPushSubscription(force = false): Promise<void> {
+  if (!isPushSupported()) return;
+  if (Notification.permission !== "granted") return;
+  const location = loadUserLocation();
+  if (!location) return;
+
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    let created = false;
+
+    // Permission is granted but the browser lost the subscription (storage cleared,
+    // browser update, etc.). Recreate it silently.
+    if (!sub) {
+      const publicKey = await getPublicKey();
+      if (!publicKey) return;
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
+      });
+      created = true;
+    }
+
+    if (force || created || !lastSyncedAt || Date.now() - lastSyncedAt > SYNC_INTERVAL_MS) {
+      await postSubscription(sub, location);
+      lastSyncedAt = Date.now();
+    }
+  } catch {
+    // The next start or online event retries.
+  }
+}
+
+// Push services queue messages while the device is offline and deliver them
+// when it gets network again. Re-post the subscription when connectivity returns,
+// because browsers can rotate the push endpoint while the phone was offline.
+export function watchPushConnectivity(): void {
+  if (connectivityWatched || typeof window === "undefined") return;
+  connectivityWatched = true;
+  window.addEventListener("online", () => {
+    syncPushSubscription(true).catch(() => {});
+  });
 }

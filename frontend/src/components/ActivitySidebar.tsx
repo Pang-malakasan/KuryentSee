@@ -140,27 +140,27 @@ export function ActivitySidebar({ isOpen, onClose }: { isOpen: boolean; onClose:
   };
 
 
-  // Sidebar panel animation
+  // Sidebar panel animation (slides in from the left on all screen sizes)
   const panelVariants: Variants = {
-    hidden: { x: -440, opacity: 0 },
-    visible: { 
-      x: 0, 
+    hidden: { x: "-100%", opacity: 0 },
+    visible: {
+      x: 0,
       opacity: 1,
-      transition: { 
-        type: "spring", 
-        damping: 28, 
+      transition: {
+        type: "spring",
+        damping: 28,
         stiffness: 300,
         mass: 0.8,
         when: "beforeChildren",
         staggerChildren: 0.04
       }
     },
-    exit: { 
-      x: -440, 
+    exit: {
+      x: "-100%",
       opacity: 0,
-      transition: { 
-        type: "spring", 
-        damping: 32, 
+      transition: {
+        type: "spring",
+        damping: 32,
         stiffness: 350,
         mass: 0.6
       }
@@ -190,14 +190,25 @@ export function ActivitySidebar({ isOpen, onClose }: { isOpen: boolean; onClose:
   return (
     <AnimatePresence mode="wait">
       {isOpen && (
+        <>
+        {/* Mobile backdrop */}
+        <motion.div
+          key="activity-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          onClick={onClose}
+          className="fixed inset-0 z-[55] bg-slate-900/35 backdrop-blur-[2px] sm:hidden"
+        />
         <motion.div
           key="activity-sidebar"
           variants={panelVariants}
           initial="hidden"
           animate="visible"
           exit="exit"
-          style={{ top: `${sidebarTop}px`, height: `calc(100vh - ${sidebarTop}px)` }}
-          className="fixed left-0 w-[440px] z-40 flex flex-col bg-white border-r border-slate-200 shadow-xl overflow-hidden"
+          style={{ top: `${sidebarTop}px`, height: `calc(100dvh - ${sidebarTop}px)` }}
+          className="fixed left-0 w-full max-w-full sm:w-[440px] z-[60] sm:z-40 flex flex-col bg-white sm:border-r border-slate-200 shadow-2xl overflow-hidden"
         >
 
           {/* ── Header ── */}
@@ -245,7 +256,7 @@ export function ActivitySidebar({ isOpen, onClose }: { isOpen: boolean; onClose:
           </div>
 
           {/* ── Scrollable Content ── */}
-          <div ref={scrollContainerRef} className="flex-1 overflow-y-auto bg-slate-50 p-3 space-y-6">
+          <div ref={scrollContainerRef} className="flex-1 overflow-y-auto bg-slate-50 p-3 pb-28 sm:pb-6 space-y-6">
             <AnimatePresence mode="wait">
               {activeTab === "reports" ? (
                 <motion.div 
@@ -546,6 +557,7 @@ export function ActivitySidebar({ isOpen, onClose }: { isOpen: boolean; onClose:
             </AnimatePresence>
           </div>
         </motion.div>
+        </>
       )}
     </AnimatePresence>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useMemo } from "react";
-import { X, MapPin, ChevronLeft, ChevronRight } from "lucide-react";
+import { X, MapPin } from "lucide-react";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
 
 interface Advisory {
@@ -39,7 +39,7 @@ export function ActivitySidebar({ isOpen, onClose }: { isOpen: boolean; onClose:
   const [advisories, setAdvisories] = useState<Advisory[]>([]);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("all");
-  const [currentDate, setCurrentDate] = useState(new Date());
+  const [currentDate] = useState(new Date());
   const [headerHeight, setHeaderHeight] = useState(0);
   const [expandedAdvisoryId, setExpandedAdvisoryId] = useState<string | null>(null);
   const [selectedCity, setSelectedCity] = useState<string>("All");

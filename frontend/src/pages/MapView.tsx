@@ -149,7 +149,7 @@ function MunicipalityBarangayDropdown({
       .sort((a, b) => {
         const catA = getOutageStatusCategory(a.status);
         const catB = getOutageStatusCategory(b.status);
-        const priority = { brownout: 0, maintenance: 1, normal: 2 };
+        const priority = { brownout: 0, maintenance: 1, potential: 1, normal: 2 };
         if (priority[catA] !== priority[catB]) {
           return priority[catA] - priority[catB];
         }

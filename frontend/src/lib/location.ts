@@ -68,3 +68,13 @@ export function saveUserLocation(location: UserLocation): void {
   }
   saveLocationToIndexedDb(location)
 }
+
+// Users who saved their area before notifications existed have localStorage only.
+// Copy the saved location into IndexedDB on startup so the service worker can
+// read it and match push alerts to their barangay.
+export function ensureLocationInIndexedDb(): void {
+  const location = loadUserLocation()
+  if (location) {
+    saveLocationToIndexedDb(location)
+  }
+}

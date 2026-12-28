@@ -18,7 +18,8 @@ import {
   CloudRain,
   Download,
   Bell,
-  BellOff
+  BellOff,
+  Menu
 } from "lucide-react"
 import { loadUserLocation } from "@/lib/location"
 import { disablePush, enablePush, getPushState, type PushState } from "@/lib/push"
@@ -93,6 +94,14 @@ export function MapHeader({
   const [installPrompt, setInstallPrompt] = useState<any>(null)
   const [pushState, setPushState] = useState<PushState>("unsupported")
   const [pushBusy, setPushBusy] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [isInstalled, setIsInstalled] = useState(false)
+  const mobileMenuRef = useRef<HTMLDivElement>(null)
+  const isStandalone =
+    typeof window !== "undefined" &&
+    ((window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+      (navigator as any).standalone === true)
+  const showInstall = !isStandalone && !isInstalled
 
   // Show an Install button when the browser offers PWA install.
   useEffect(() => {
@@ -100,7 +109,10 @@ export function MapHeader({
       e.preventDefault()
       setInstallPrompt(e)
     }
-    const onInstalled = () => setInstallPrompt(null)
+    const onInstalled = () => {
+      setInstallPrompt(null)
+      setIsInstalled(true)
+    }
     window.addEventListener("beforeinstallprompt", onBeforeInstall)
     window.addEventListener("appinstalled", onInstalled)
     return () => {
@@ -139,15 +151,38 @@ export function MapHeader({
     }
   }
 
-  const handleInstallClick = async () => {
-    if (!installPrompt) return
-    installPrompt.prompt()
-    try {
-      await installPrompt.userChoice
-    } catch {
-      // Ignore
+  useEffect(() => {
+    if (!mobileMenuOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
+        setMobileMenuOpen(false)
+      }
     }
-    setInstallPrompt(null)
+    document.addEventListener("mousedown", onDown)
+    return () => document.removeEventListener("mousedown", onDown)
+  }, [mobileMenuOpen])
+
+  const handleInstallClick = async () => {
+    if (installPrompt) {
+      installPrompt.prompt()
+      try {
+        await installPrompt.userChoice
+      } catch {
+        // Ignore
+      }
+      setInstallPrompt(null)
+      return
+    }
+    const ua = navigator.userAgent || ""
+    const inApp = /FBAN|FBAV|Instagram|Messenger|Line\//i.test(ua)
+    const isIOS = /iphone|ipad|ipod/i.test(ua)
+    if (inApp) {
+      window.alert("Open this page in Chrome or Safari first, then install the app from the browser menu.")
+    } else if (isIOS) {
+      window.alert("Tap the Share button, then choose 'Add to Home Screen'.")
+    } else {
+      window.alert("Open your browser menu (three dots), then choose 'Install app' or 'Add to Home screen'.")
+    }
   }
 
   const inputRef = useRef<HTMLInputElement>(null)
@@ -527,7 +562,7 @@ export function MapHeader({
           <img
             src={LOGO_SVG_URI}
             alt="KuryentSee Logo"
-            className="h-10 md:h-12 w-auto object-contain transition-transform group-hover:scale-105 drop-shadow-sm"
+            className="h-8 md:h-12 w-auto object-contain transition-transform group-hover:scale-105 drop-shadow-sm"
           />
         </a>
       </div>
@@ -718,8 +753,8 @@ export function MapHeader({
         )}
       </div>
 
-      {/* ── Right: Home Barangay Shortcut & Live Grid Condition Chip ── */}
-      <div className="flex items-center gap-2 shrink-0">
+      {/* ── Desktop controls ── */}
+      <div className="hidden md:flex items-center gap-2 shrink-0">
         {pushState !== "unsupported" && (
           <button
             type="button"
@@ -751,7 +786,7 @@ export function MapHeader({
           </button>
         )}
 
-        {installPrompt && (
+        {showInstall && (
           <button
             type="button"
             onClick={handleInstallClick}
@@ -794,7 +829,7 @@ export function MapHeader({
           type="button"
           onClick={onToggleLegend}
           title="Click to toggle Grid Status details"
-          className={`hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-semibold shadow-xs transition-all hover:shadow-sm cursor-pointer ${gridStatusColor}`}
+          className={`flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-semibold shadow-xs transition-all hover:shadow-sm cursor-pointer ${gridStatusColor}`}
         >
           <div className="relative flex size-2.5 items-center justify-center">
             {hasRedAlert || hasYellowAlert ? (
@@ -811,12 +846,15 @@ export function MapHeader({
           <span>{gridStatusLabel}</span>
         </button>
 
-        {/* Mobile-only compact dot indicator */}
+      </div>
+
+      {/* ── Mobile controls: grid status + compact menu ── */}
+      <div className="relative flex md:hidden items-center gap-1.5 shrink-0" ref={mobileMenuRef}>
         <button
           type="button"
           onClick={onToggleLegend}
           title={gridStatusLabel}
-          className={`sm:hidden flex items-center justify-center size-8 rounded-full border ${gridStatusColor}`}
+          className={`flex items-center justify-center size-9 rounded-full border active:scale-95 ${gridStatusColor}`}
         >
           {hasRedAlert ? (
             <AlertTriangle className="size-4 text-red-600" />
@@ -826,6 +864,86 @@ export function MapHeader({
             <ShieldCheck className="size-4 text-emerald-600" />
           )}
         </button>
+
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen((open) => !open)}
+          title="Menu"
+          className="flex items-center justify-center size-9 rounded-full border border-slate-200 bg-white text-slate-700 active:scale-95"
+        >
+          <Menu className="size-4" />
+        </button>
+
+        {mobileMenuOpen && (
+          <div className="absolute right-0 top-full mt-2 w-60 bg-white border border-slate-200 rounded-2xl shadow-xl p-1.5 z-50">
+            {showInstall && (
+              <button
+                type="button"
+                onClick={async () => {
+                  setMobileMenuOpen(false);
+                  await handleInstallClick();
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-[13px] font-semibold text-blue-700 hover:bg-blue-50"
+              >
+                <Download className="size-4" />
+                Install app
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={pushState === "unsupported"}
+              onClick={async () => {
+                await handleAlertsClick();
+                setMobileMenuOpen(false);
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-[13px] font-semibold text-slate-700 hover:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed"
+            >
+              {pushState === "on" ? (
+                <Bell className="size-4 text-emerald-600" />
+              ) : (
+                <BellOff className="size-4 text-slate-500" />
+              )}
+              {pushState === "on"
+                ? "Alerts on (tap to turn off)"
+                : pushState === "unsupported"
+                ? "Alerts not supported here"
+                : pushState === "denied"
+                ? "Alerts blocked in browser"
+                : "Turn on barangay alerts"}
+            </button>
+
+            {onChangeLocation && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onChangeLocation();
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-[13px] font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <MapPin className="size-4 text-blue-600" />
+                Change area
+              </button>
+            )}
+
+            {homeLocation && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  handleFlyToHome();
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-[13px] font-semibold text-blue-700 hover:bg-blue-50"
+              >
+                <Home className="size-4 text-blue-600" />
+                <span className="truncate">
+                  {homeLocation.matchedBarangay?.name.replace(/^Barangay\s+/i, "") || "My barangay"}
+                </span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </header>
   )

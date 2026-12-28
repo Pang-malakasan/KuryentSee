@@ -623,7 +623,7 @@ export default function MapView() {
         <ViewToggle />
 
         {/* Floating Date Navigation Modal */}
-        <div className="absolute top-24 left-1/2 -translate-x-1/2 z-10 pointer-events-auto flex items-center gap-1 bg-blue-600/95 backdrop-blur-xl border border-blue-500 shadow-lg shadow-blue-600/20 rounded-full px-3 py-1.5 animate-in fade-in slide-in-from-top-4">
+        <div className="absolute top-[4.25rem] md:top-24 left-1/2 -translate-x-1/2 z-10 pointer-events-auto flex items-center gap-1 bg-blue-600/95 backdrop-blur-xl border border-blue-500 shadow-lg shadow-blue-600/20 rounded-full px-2.5 md:px-3 py-1 md:py-1.5 animate-in fade-in slide-in-from-top-4">
           <button 
             onClick={() => setSelectedDate(prev => new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() - 1))}
             disabled={new Date(selectedDate).setHours(0,0,0,0) <= new Date().setHours(0,0,0,0)}
@@ -637,9 +637,9 @@ export default function MapView() {
             <ChevronLeft className="size-4" />
           </button>
           
-          <div className="flex flex-col items-center px-3 min-w-[110px]">
-            <span className="text-[9px] font-bold text-blue-200 uppercase tracking-widest leading-tight mb-0.5">Map Date</span>
-            <span className="text-xs font-bold text-white whitespace-nowrap">
+          <div className="flex flex-col items-center px-2 md:px-3 min-w-[104px] md:min-w-[110px]">
+            <span className="text-[8px] md:text-[9px] font-bold text-blue-200 uppercase tracking-widest leading-tight mb-0.5">Map Date</span>
+            <span className="text-[11px] md:text-xs font-bold text-white whitespace-nowrap">
               {selectedDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
             </span>
           </div>
@@ -659,7 +659,7 @@ export default function MapView() {
 
         {/* Grid Status Legend Toggle (When closed) */}
         {!showLegend && (
-          <div className="absolute top-24 left-6 z-10 pointer-events-auto animate-in fade-in slide-in-from-top-4 duration-500">
+          <div className="hidden md:block absolute top-24 left-6 z-10 pointer-events-auto animate-in fade-in slide-in-from-top-4 duration-500">
             <Button
               variant="outline"
               size="sm"
@@ -690,9 +690,9 @@ export default function MapView() {
 
         {/* Enhanced Grid Status Legend */}
         {showLegend && (
-          <div className="absolute top-24 left-6 z-10 pointer-events-auto">
-            <div className="bg-white/95 backdrop-blur-md border border-slate-200 shadow-md rounded-md p-5 w-72 animate-in fade-in slide-in-from-top-4 duration-300 relative">
-              <div className="flex items-center justify-between mb-4">
+          <div className="fixed md:absolute bottom-24 md:bottom-auto md:top-24 left-3 right-3 md:left-6 md:right-auto z-30 md:z-10 pointer-events-auto animate-in fade-in slide-in-from-bottom-4 md:slide-in-from-top-4 duration-300">
+            <div className="bg-white/95 backdrop-blur-md border border-slate-200 shadow-xl md:shadow-md rounded-2xl md:rounded-md p-3.5 md:p-5 w-full md:w-72 max-w-md md:max-w-none mx-auto max-h-[52vh] md:max-h-none overflow-y-auto relative">
+              <div className="flex items-center justify-between mb-2.5 md:mb-4">
                 <div className="flex items-center gap-2">
                   <div
                     className={`p-1.5 rounded-md flex items-center justify-center border border-slate-100 ${hasRedAlert ? "bg-red-50 text-red-500" : hasYellowAlert ? "bg-yellow-50 text-yellow-600" : "bg-emerald-50 text-emerald-500"}`}
@@ -711,9 +711,9 @@ export default function MapView() {
                 </button>
               </div>
 
-              <div className="space-y-1 relative z-10">
+              <div className="grid grid-cols-3 gap-1 md:block md:space-y-1 relative z-10">
                 <div
-                  className={`flex items-center gap-3 p-2.5 rounded-md transition-all border ${hasRedAlert ? "bg-red-50/50 border-red-100" : "border-transparent hover:bg-slate-50"}`}
+                  className={`flex items-center gap-1.5 md:gap-3 p-1.5 md:p-2.5 rounded-md transition-all border ${hasRedAlert ? "bg-red-50/50 border-red-100" : "border-transparent hover:bg-slate-50"}`}
                 >
                   <div className="relative flex size-3 items-center justify-center">
                     {hasRedAlert ? (
@@ -733,7 +733,7 @@ export default function MapView() {
                 </div>
 
                 <div
-                  className={`flex items-center gap-3 p-2.5 rounded-md transition-all border ${hasYellowAlert ? "bg-yellow-50/50 border-yellow-100" : "border-transparent hover:bg-slate-50"}`}
+                  className={`flex items-center gap-1.5 md:gap-3 p-1.5 md:p-2.5 rounded-md transition-all border ${hasYellowAlert ? "bg-yellow-50/50 border-yellow-100" : "border-transparent hover:bg-slate-50"}`}
                 >
                   <div className="relative flex size-3 items-center justify-center">
                     {hasYellowAlert ? (
@@ -753,7 +753,7 @@ export default function MapView() {
                 </div>
 
                 <div
-                  className={`flex items-center gap-3 p-2.5 rounded-md transition-all border ${!hasRedAlert && !hasYellowAlert ? "bg-emerald-50/50 border-emerald-100" : "border-transparent hover:bg-slate-50"}`}
+                  className={`flex items-center gap-1.5 md:gap-3 p-1.5 md:p-2.5 rounded-md transition-all border ${!hasRedAlert && !hasYellowAlert ? "bg-emerald-50/50 border-emerald-100" : "border-transparent hover:bg-slate-50"}`}
                 >
                   <div className="relative flex size-3 items-center justify-center">
                     {!hasRedAlert && !hasYellowAlert ? (
@@ -771,11 +771,11 @@ export default function MapView() {
               </div>
 
               {/* Area Outage Status Indicators */}
-              <div className="border-t border-slate-100 my-3 pt-3">
-                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-2">
+              <div className="border-t border-slate-100 my-2.5 md:my-3 pt-2.5 md:pt-3">
+                <span className="text-[10px] md:text-xs font-semibold text-slate-500 uppercase tracking-wider block mb-1.5 md:mb-2">
                   Map Indicators
                 </span>
-                <div className="space-y-1.5 text-xs text-slate-600">
+                <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 md:block md:space-y-1.5 text-xs text-slate-600">
                   <div className="flex items-center gap-2">
                     <span className="flex items-center justify-center size-5 rounded-full bg-red-600 text-white shrink-0 shadow-xs">
                       <LightbulbOff className="size-3" />

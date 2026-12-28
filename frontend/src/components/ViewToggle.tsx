@@ -47,11 +47,11 @@ export function ViewToggle() {
   }
 
   return (
-    <div className="absolute right-4 z-20" style={{ top: `${headerHeight + 16}px` }}>
+    <div className="absolute right-3 md:right-4 z-20" style={{ top: `${headerHeight + 12}px` }}>
       <button
         onClick={handleToggle}
         title={is3D ? "Reset to flat 2D view" : "Switch to interactive 3D view"}
-        className={`group relative flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs md:text-sm font-bold tracking-wider transition-all duration-300 backdrop-blur-md border shadow-md active:scale-95 hover:shadow-lg ${
+        className={`group relative flex items-center gap-2 p-2.5 sm:px-4 sm:py-2.5 rounded-xl sm:rounded-2xl text-xs md:text-sm font-bold tracking-wider transition-all duration-300 backdrop-blur-md border shadow-md active:scale-95 hover:shadow-lg ${
           is3D
             ? "bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 text-white border-blue-400/50 shadow-blue-500/30 scale-105"
             : "bg-white/95 text-slate-700 border-slate-200/90 hover:bg-slate-50 hover:text-slate-900"
@@ -62,7 +62,7 @@ export function ViewToggle() {
         ) : (
           <Box className="size-4 text-blue-600 group-hover:rotate-12 transition-transform duration-300" />
         )}
-        <span>{is3D ? "3D Mode" : "3D View"}</span>
+        <span className="hidden sm:inline">{is3D ? "3D Mode" : "3D View"}</span>
        
       </button>
     </div>

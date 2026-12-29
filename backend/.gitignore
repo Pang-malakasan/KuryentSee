@@ -1,2 +1,5 @@
 .env
 .env.*
+cookies.json
+cookies*.json
+facebook-cookies*.json

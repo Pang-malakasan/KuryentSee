@@ -9,6 +9,7 @@ import {
   useMap,
 } from "@/components/ui/map";
 import { MapHeader, type UserLocationInfo } from "@/components/MapHeader";
+import { BarangayStatusSheet } from "@/components/BarangayStatusSheet";
 import { ViewToggle } from "@/components/ViewToggle";
 import { ZoomControls } from "@/components/ZoomControls";
 import { Button } from "@/components/ui/button";
@@ -32,7 +33,7 @@ import {
   CloudRain,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { mockOutages, OutageLocation } from "@/data/outages";
+import { mockOutages, withNormalStatus, OutageLocation } from "@/data/outages";
 import { matchCoordinatesToBarangays, getMunicipalityBoundary } from "@/lib/geo";
 
 export function getOutageStatusCategory(
@@ -405,7 +406,10 @@ function MunicipalityBarangayDropdown({
 
 export default function MapView() {
   const { onChangeLocation } = (useOutletContext<{ onChangeLocation?: () => void }>() || {}) as { onChangeLocation?: () => void };
-  const [outages, setOutages] = useState<OutageLocation[]>(mockOutages);
+  const [outages, setOutages] = useState<OutageLocation[]>(() => withNormalStatus(mockOutages));
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches,
+  );
   const [activePopup, setActivePopup] = useState<string | null>(null);
   const [selectedCity, setSelectedCity] = useState<string | null>(null);
   const [userLocation, setUserLocation] = useState<UserLocationInfo | null>(null);
@@ -421,10 +425,23 @@ export default function MapView() {
       .then((data) => {
         if (data.success && Array.isArray(data.data) && data.data.length > 0) {
           setOutages(data.data);
+        } else {
+          // Never keep stale or mock outage statuses on the map.
+          setOutages(withNormalStatus(mockOutages));
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        setOutages(withNormalStatus(mockOutages));
+      });
   };
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const sync = () => setIsMobile(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   useEffect(() => {
     refreshOutages(selectedDate);
@@ -1050,7 +1067,7 @@ export default function MapView() {
                 </MapMarker>
 
                 {/* Marker Popup */}
-                {activePopup === outage.id && (
+                {activePopup === outage.id && !isMobile && (
                   <MapPopup
                     longitude={outage.markerOffset[0]}
                     latitude={outage.markerOffset[1]}
@@ -1266,6 +1283,13 @@ export default function MapView() {
             </button>
           </div>
         </div>
+        {/* Mobile barangay status sheet (opens from search, map pins, and home) */}
+        {isMobile && selectedOutage && (
+          <BarangayStatusSheet
+            outage={selectedOutage}
+            onClose={() => setActivePopup(null)}
+          />
+        )}
       </Map>
     </div>
   );

@@ -12,8 +12,6 @@ import {
   ShieldCheck,
   ZapOff,
   Wrench,
-  CheckCircle2,
-  Info,
   Home,
   CloudRain,
   Download,
@@ -60,6 +58,7 @@ interface SearchItem {
   coordinates: [number, number]
   bounds?: [[number, number], [number, number]]
   status?: string
+  timeRemaining?: string
   outageId?: string
   outageCount?: number
   isWeatherRelated?: boolean
@@ -69,7 +68,6 @@ export function MapHeader({
   outages = [],
   onSelectOutage,
   onSelectCity,
-  onUserLocated,
   hasRedAlert = false,
   hasYellowAlert = false,
   onToggleLegend,
@@ -87,10 +85,6 @@ export function MapHeader({
   useEffect(() => {
     onSearchOpenChange?.(isOpen)
   }, [isOpen, onSearchOpenChange])
-  const [locationStatus, setLocationStatus] = useState<{
-    type: "success" | "info" | "error"
-    message: string
-  } | null>(null)
   const [selectedIndex, setSelectedIndex] = useState<number>(-1)
   const [pushState, setPushState] = useState<PushState>("unsupported")
   const [pushBusy, setPushBusy] = useState(false)
@@ -175,6 +169,7 @@ export function MapHeader({
 
   const inputRef = useRef<HTMLInputElement>(null)
   const searchContainerRef = useRef<HTMLDivElement>(null)
+  const searchDropdownRef = useRef<HTMLDivElement>(null)
 
   // Deduplicate unique cities with centroids and outage statistics
   const cities = useMemo(() => {
@@ -267,10 +262,11 @@ export function MapHeader({
         items.push({
           id: `outage-${o.id}`,
           title: o.name,
-          subtitle: `${o.city} ${o.timeRemaining ? `• ${o.timeRemaining}` : ""}`,
+          subtitle: o.city,
           type: "barangay",
           coordinates: o.markerOffset,
           status: o.status,
+          timeRemaining: o.timeRemaining,
           outageId: o.id,
           isWeatherRelated: o.isWeatherRelated,
         })
@@ -284,7 +280,10 @@ export function MapHeader({
   // Click outside to close results dropdown
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
-      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node
+      const inSearch = searchContainerRef.current?.contains(target)
+      const inDropdown = searchDropdownRef.current?.contains(target)
+      if (!inSearch && !inDropdown) {
         setIsOpen(false)
       }
     }
@@ -405,58 +404,6 @@ export function MapHeader({
     } else if (e.key === "Escape") {
       setIsOpen(false)
     }
-  }
-
-  const handleSetAsMyLocation = (e: React.MouseEvent, item: SearchItem) => {
-    e.stopPropagation()
-    setQuery(item.title.replace(/^Barangay\s+/i, ""))
-    setIsOpen(false)
-    setSelectedIndex(-1)
-
-    const outage = outages.find((o) => o.id === item.outageId) || null
-    const coords = item.coordinates
-
-    const info: UserLocationInfo = {
-      coords,
-      accuracy: 0,
-      matchedBarangay: outage,
-      closestBarangay: outage,
-      closestDistanceKm: 0,
-      isManual: true,
-      isHome: true,
-    }
-
-    try {
-      localStorage.setItem("kuryentsee_home_barangay", JSON.stringify({
-        coords,
-        barangayId: outage?.id,
-        barangayName: item.title,
-        cityName: outage?.city,
-      }))
-    } catch {
-      // Ignore
-    }
-
-    if (onUserLocated) {
-      onUserLocated(info)
-    }
-
-    if (map) {
-      map.stop()
-      map.flyTo({
-        center: coords,
-        zoom: 15.2,
-        duration: 1900,
-        curve: 1.3,
-        essential: true,
-      })
-    }
-
-    setLocationStatus({
-      type: "success",
-      message: `🏠 Saved as your Home Barangay: ${item.title}`,
-    })
-    setTimeout(() => setLocationStatus(null), 5000)
   }
 
   const handleFlyToHome = () => {
@@ -611,33 +558,16 @@ export function MapHeader({
           )}
         </div>
 
-        {/* Location Status Feedback Banner */}
-        {locationStatus && (
-          <div
-            className={`absolute top-full mt-2 left-0 right-0 text-xs rounded-xl px-3 py-2 shadow-lg z-50 flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200 border ${
-              locationStatus.type === "success"
-                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                : locationStatus.type === "info"
-                ? "bg-blue-50 border-blue-200 text-blue-800"
-                : "bg-red-50 border-red-200 text-red-700"
-            }`}
-          >
-            {locationStatus.type === "success" ? (
-              <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
-            ) : locationStatus.type === "info" ? (
-              <Info className="size-4 shrink-0 text-blue-600" />
-            ) : (
-              <AlertTriangle className="size-4 shrink-0 text-red-600" />
-            )}
-            <span className="truncate">{locationStatus.message}</span>
-          </div>
-        )}
+      </div>
 
-        {/* Search Results Dropdown */}
-        {isOpen && (
-          <div className="absolute top-full mt-2 left-0 right-0 bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden z-50 max-h-[380px] overflow-y-auto divide-y divide-slate-100 animate-in fade-in slide-in-from-top-2 duration-150">
-            {query.trim().length > 0 && results.length === 0 ? (
-              <div className="p-4 text-center text-xs text-slate-400">
+      {/* Search Results Dropdown (sibling of search box so mobile gets full width) */}
+      {isOpen && query.trim().length > 0 && (
+        <div
+          ref={searchDropdownRef}
+          className="absolute left-3 right-3 top-full mt-2 z-50 max-h-[min(60dvh,420px)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white shadow-xl divide-y divide-slate-100 animate-in fade-in slide-in-from-top-2 duration-150 md:left-1/2 md:right-auto md:w-full md:max-w-md md:-translate-x-1/2 md:max-h-[380px] lg:max-w-lg"
+        >
+            {results.length === 0 ? (
+              <div className="px-4 py-5 text-center text-xs text-slate-400">
                 No matching barangay or municipality found for "{query}".
               </div>
             ) : (
@@ -653,75 +583,64 @@ export function MapHeader({
                   item.status?.toLowerCase().includes("repair") ||
                   item.status?.toLowerCase().includes("scheduled") ||
                   item.status?.toLowerCase().includes("potential")
+                const timeText =
+                  !isCity && item.timeRemaining && !/^(operational|normal)$/i.test(item.timeRemaining.trim())
+                    ? item.timeRemaining.split(" (")[0]
+                    : null
 
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={item.id}
                     onClick={() => handleSelect(item)}
                     onMouseEnter={() => setSelectedIndex(idx)}
-                    role="button"
-                    tabIndex={0}
-                    className={`w-full px-3.5 py-2.5 flex items-center justify-between text-left transition-colors cursor-pointer group ${
+                    className={`flex w-full items-center gap-3 px-3.5 py-3 text-left outline-none transition-colors cursor-pointer active:bg-blue-50 focus-visible:bg-blue-50 ${
                       isSelected ? "bg-blue-50/80" : "hover:bg-slate-50"
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0 pr-2">
-                      <div
-                        className={`size-8 rounded-full flex items-center justify-center shrink-0 ${
-                          isCity
-                            ? "bg-slate-100 text-slate-600"
-                            : isBrownout
-                            ? "bg-red-50 text-red-600"
-                            : isMaintenance
-                            ? "bg-amber-50 text-amber-600"
-                            : "bg-blue-50 text-blue-600"
+                    <span
+                      className={`flex size-9 shrink-0 items-center justify-center rounded-full ${
+                        isCity
+                          ? "bg-slate-100 text-slate-600"
+                          : isBrownout
+                          ? "bg-red-50 text-red-600"
+                          : isMaintenance
+                          ? "bg-amber-50 text-amber-600"
+                          : "bg-blue-50 text-blue-600"
+                      }`}
+                    >
+                      {isCity ? (
+                        <Building2 className="size-4" />
+                      ) : isBrownout ? (
+                        item.isWeatherRelated ? <CloudRain className="size-4" /> : <ZapOff className="size-4" />
+                      ) : isMaintenance ? (
+                        item.isWeatherRelated ? <CloudRain className="size-4" /> : <Wrench className="size-4" />
+                      ) : (
+                        <MapPin className="size-4" />
+                      )}
+                    </span>
+
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-semibold leading-tight text-slate-800 md:text-sm">
+                        {item.title}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[11px] leading-tight text-slate-400">{item.subtitle}</span>
+                    </span>
+
+                    {isCity ? (
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
+                          (item.outageCount ?? 0) > 0
+                            ? "bg-amber-100/70 text-amber-800"
+                            : "bg-emerald-100/70 text-emerald-800"
                         }`}
                       >
-                        {isCity ? (
-                          <Building2 className="size-4" />
-                        ) : isBrownout ? (
-                          item.isWeatherRelated ? <CloudRain className="size-4" /> : <ZapOff className="size-4" />
-                        ) : isMaintenance ? (
-                          item.isWeatherRelated ? <CloudRain className="size-4" /> : <Wrench className="size-4" />
-                        ) : (
-                          <MapPin className="size-4" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs md:text-sm font-semibold text-slate-800 truncate">
-                          {item.title}
-                        </p>
-                        <p className="text-[11px] text-slate-400 truncate">{item.subtitle}</p>
-                      </div>
-                    </div>
-
-                    {/* Actions and Status Badge */}
-                    <div className="shrink-0 flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={(e) => handleSetAsMyLocation(e, item)}
-                        title="Save as your Home Barangay"
-                        className="opacity-0 group-hover:opacity-100 focus:opacity-100 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 flex items-center gap-1 transition-all active:scale-95 shadow-xs"
-                      >
-                        <Home className="size-2.5 text-blue-600 fill-blue-200" />
-                        <span>Set as Home</span>
-                      </button>
-
-                      {isCity ? (
+                        {(item.outageCount ?? 0) > 0 ? `${item.outageCount} Outages` : "Normal"}
+                      </span>
+                    ) : (
+                      <span className="flex shrink-0 flex-col items-end gap-0.5">
                         <span
-                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                            (item.outageCount ?? 0) > 0
-                              ? "bg-amber-100/70 text-amber-800"
-                              : "bg-emerald-100/70 text-emerald-800"
-                          }`}
-                        >
-                          {(item.outageCount ?? 0) > 0
-                            ? `${item.outageCount} Outages`
-                            : "Normal"}
-                        </span>
-                      ) : (
-                        <span
-                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
                             isBrownout
                               ? "bg-red-100 text-red-700"
                               : isMaintenance
@@ -731,15 +650,17 @@ export function MapHeader({
                         >
                           {item.status || "Normal"}
                         </span>
-                      )}
-                    </div>
-                  </div>
+                        {timeText ? (
+                          <span className="max-w-[104px] truncate text-[10px] font-medium text-slate-400">{timeText}</span>
+                        ) : null}
+                      </span>
+                    )}
+                  </button>
                 )
               })
             )}
           </div>
-        )}
-      </div>
+      )}
 
       {/* ── Desktop controls ── */}
       <div className="hidden md:flex items-center gap-2 shrink-0">

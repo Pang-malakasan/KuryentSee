@@ -17,6 +17,23 @@ export interface OutageLocation {
   isWeatherRelated?: boolean
 }
 
+/** Base geography for all barangays with a clean, non-outage status.
+ *  Real outage statuses must only come from the live API (GET /api/outages). */
+export function withNormalStatus(list: OutageLocation[]): OutageLocation[] {
+  return list.map((o) => ({
+    ...o,
+    status: "Normal Power",
+    timeRemaining: "Operational",
+    duration: undefined,
+    isUpcoming: false,
+    reason: "",
+    sourcePostId: undefined,
+    dateEffective: undefined,
+    isWeatherRelated: false,
+  }));
+}
+
+
 /**
  * Mock outage feed for Bogo City, Cebu, Daanbantayan, Cebu, Sogod, Cebu, Borbon, Cebu, Catmon, Cebu, Medellin, Cebu, San Remigio, Cebu, Tabogon, Cebu, Carmen, Cebu, Danao City, Cebu, Tabuelan, Cebu, Tuburan, Cebu — one entry per barangay
  * (306 entries, 12 municipalities).

@@ -75,6 +75,8 @@ export async function getLiveOutages(targetDateStr?: string): Promise<OutageLoca
       isUpcoming: false,
       reason: "",
       sourcePostId: undefined,
+      dateEffective: undefined,
+      isWeatherRelated: false,
     }));
 
     const now = targetDateStr
@@ -224,8 +226,19 @@ export async function getLiveOutages(targetDateStr?: string): Promise<OutageLoca
 
     return liveOutages;
   } catch (error) {
-    console.error("[Outages API] Database error, falling back to mock data:", error);
-    return mockOutages;
+    console.error("[Outages API] Database error, falling back to normal statuses:", error);
+    // Never send mock outage statuses to the app; default everything to Normal Power.
+    return mockOutages.map((bgy) => ({
+      ...bgy,
+      status: "Normal Power",
+      timeRemaining: "Operational",
+      duration: undefined,
+      isUpcoming: false,
+      reason: "",
+      sourcePostId: undefined,
+      dateEffective: undefined,
+      isWeatherRelated: false,
+    }));
   }
 }
 
